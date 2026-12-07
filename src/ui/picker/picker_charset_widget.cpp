@@ -19,15 +19,62 @@
 #include "ui/viewer/rpg_graphics_view.h"
 #include <QGraphicsScene>
 #include <QGraphicsPixmapItem>
+#include <QBitmap>
+#include <QImage>
+#include <QPainter>
+#include <algorithm>
+
+namespace {
+// Like the game: the first palette color of a CharSet is transparent
+QPixmap withTransparency(const QPixmap& charset) {
+	QImage image = charset.toImage();
+	if (image.isNull()) {
+		return charset;
+	}
+	QPixmap result = charset;
+	QColor keycolor = image.colorCount() > 0 ? QColor(image.color(0)) : QColor(image.pixel(0, 0));
+	result.setMask(result.createMaskFromColor(keycolor));
+	return result;
+}
+}
+
+void PickerCharsetWidget::setFrameSelection(int direction, int pattern) {
+	m_frame_selection = true;
+	m_direction = std::clamp(direction, 0, 3);
+	m_pattern = std::clamp(pattern, 0, 2);
+}
 
 void PickerCharsetWidget::clicked(const QPointF& pos) {
 	int x = static_cast<int>(pos.x() / 24);
 	int y = static_cast<int>(pos.y() / 32);
-	m_index = y * 4 + x;
+	if (m_frame_selection) {
+		// 4x2 characters of 3 poses x 4 directions each
+		if (x < 0 || x >= 12 || y < 0 || y >= 8) {
+			return;
+		}
+		m_index = (y / 4) * 4 + x / 3;
+		m_pattern = x % 3;
+		m_direction = y % 4;
+	} else {
+		m_index = y * 4 + x;
+	}
 	updateRect();
 }
 
 void PickerCharsetWidget::imageChanged(QPixmap image) {
+	if (m_frame_selection) {
+		if (!m_pixmap) {
+			m_view->setMinimumSize(288 * 2 + 4, 256 * 2 + 4);
+			m_view->setMaximumSize(288 * 2 + 4, 256 * 2 + 4);
+			m_view->scale(2.0, 2.0);
+			m_pixmap = new QGraphicsPixmapItem();
+		}
+		m_pixmap->setPixmap(withTransparency(image));
+		m_view->setItem(m_pixmap);
+		updateRect();
+		return;
+	}
+
 	if (!m_pixmap) {
 		m_view->setMinimumSize(196, 132);
 		m_view->setMaximumSize(196, 132);
@@ -36,6 +83,8 @@ void PickerCharsetWidget::imageChanged(QPixmap image) {
 	}
 
 	QPixmap new_image(24 * 4, 32 * 2);
+	new_image.fill(Qt::transparent);
+	image = withTransparency(image);
 
 	QPainter* paint = new QPainter(&new_image);
 
@@ -74,6 +123,9 @@ void PickerCharsetWidget::updateRect() {
 		24,
 		32
 	};
+	if (m_frame_selection) {
+		rect.moveTo((m_index % 4) * 72 + m_pattern * 24, (m_index / 4) * 128 + m_direction * 32);
+	}
 
 	m_rect->setRect(rect);
 }
