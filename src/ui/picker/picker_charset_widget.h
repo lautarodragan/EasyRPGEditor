@@ -38,10 +38,28 @@ public:
 		return m_index;
 	}
 
+	/**
+	 * Shows the whole CharSet instead of one frame per character, to choose
+	 * a frame: the character (index), its direction and its pose, like the
+	 * graphic of an event page.
+	 */
+	void setFrameSelection(int direction, int pattern);
+
+	int direction() const {
+		return m_direction;
+	}
+
+	int pattern() const {
+		return m_pattern;
+	}
+
 private:
 	void updateRect();
 
 	int m_index;
+	bool m_frame_selection = false;
+	int m_direction = 0;
+	int m_pattern = 0;
 	QGraphicsRectItem* m_rect = nullptr;
 	QGraphicsPixmapItem* m_pixmap = nullptr;
 };

@@ -17,6 +17,9 @@
 
 #include "event_page_widget.h"
 #include "move_route_dialog.h"
+#include "ui/picker/picker_charset_widget.h"
+#include "ui/picker/picker_dialog.h"
+#include "defines.h"
 #include "ui_event_page_widget.h"
 #include <QDialogButtonBox>
 #include <QMessageBox>
@@ -245,20 +248,27 @@ void EventPageWidget::on_spinTimerBSec_valueChanged(int arg1)
 
 void EventPageWidget::on_pushSetSprite_clicked()
 {
-	/* FIXME CharSetPickerDialog dlg(this, true);
-	dlg.setName(ToQString(m_eventPage->character_name));
-	dlg.setFrame(m_eventPage->character_pattern);
-	dlg.setFacing(m_eventPage->character_direction);
-	dlg.setIndex(m_eventPage->character_index);
-	dlg.exec();
-	if (dlg.result() == QDialogButtonBox::Ok)
-	{
-		m_eventPage->character_name = ToDBString(dlg.name());
-		m_eventPage->character_pattern = dlg.frame();
-		m_eventPage->character_direction = dlg.facing();
-		m_eventPage->character_index = dlg.index();
-		updateGraphic();
-	}*/
+	if (!m_eventPage) {
+		return;
+	}
+
+	auto* widget = new PickerCharsetWidget(m_eventPage->character_index, this);
+	widget->setFrameSelection(m_eventPage->character_direction, m_eventPage->character_pattern);
+	PickerDialog dialog(m_project, FileFinder::FileType::Image, widget, this);
+	QString name;
+	connect(&dialog, &PickerDialog::fileSelected, this, [&name](const QString& baseName) {
+		name = baseName;
+	});
+	dialog.setDirectoryAndFile(CHARSET, ToQString(m_eventPage->character_name));
+	if (dialog.exec() != QDialog::Accepted || name.isEmpty()) {
+		return;
+	}
+
+	m_eventPage->character_name = ToDBString(name);
+	m_eventPage->character_index = widget->index();
+	m_eventPage->character_direction = widget->direction();
+	m_eventPage->character_pattern = widget->pattern();
+	updateGraphic();
 }
 
 void EventPageWidget::updateGraphic()
