@@ -91,7 +91,7 @@ jobs:
 
       - &vcpkgcache
         name: Cache vcpkg packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: vcpkg-cache
           key: vcpkg-${{ github.job }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg.outputs.commit }}
@@ -101,7 +101,7 @@ jobs:
 
       - &ccache
         name: Cache compiled objects (ccache)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .ccache
           key: ccache-${{ github.job }}-${{ runner.arch }}-${{ github.sha }}

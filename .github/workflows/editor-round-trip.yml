@@ -61,7 +61,7 @@ jobs:
 
       # Same keys as the x86_64 job of Stable Compilation, to reuse its packages
       - name: Cache vcpkg packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: vcpkg-cache
           key: vcpkg-docker-${{ runner.arch }}-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg.outputs.commit }}
@@ -70,7 +70,7 @@ jobs:
             vcpkg-docker-${{ runner.arch }}-
 
       - name: Cache compiled objects (ccache)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .ccache
           key: ccache-round-trip-${{ runner.arch }}-${{ github.sha }}
