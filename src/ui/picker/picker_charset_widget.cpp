@@ -17,6 +17,7 @@
 
 #include "picker_charset_widget.h"
 #include "ui/viewer/rpg_graphics_view.h"
+#include "core.h"
 #include <QGraphicsScene>
 #include <QGraphicsPixmapItem>
 #include <QBitmap>
@@ -44,7 +45,29 @@ void PickerCharsetWidget::setFrameSelection(int direction, int pattern) {
 	m_pattern = std::clamp(pattern, 0, 2);
 }
 
+namespace {
+	// The 144 upper layer tiles as the chipset has them: two blocks of 6x12
+	constexpr int kTiles = 144;
+	QPoint tilePos(int tile) {
+		return QPoint((tile / 72) * 6 + tile % 6, (tile % 72) / 6) * 16;
+	}
+}
+
+void PickerCharsetWidget::setTileIndex(int tile) {
+	m_tile = std::clamp(tile, 0, kTiles - 1);
+}
+
 void PickerCharsetWidget::clicked(const QPointF& pos) {
+	if (m_tiles) {
+		const int c = static_cast<int>(pos.x() / 16);
+		const int r = static_cast<int>(pos.y() / 16);
+		if (pos.x() < 0 || pos.y() < 0 || c >= 12 || r >= 12) {
+			return;
+		}
+		m_tile = (c / 6) * 72 + r * 6 + c % 6;
+		updateRect();
+		return;
+	}
 	int x = static_cast<int>(pos.x() / 24);
 	int y = static_cast<int>(pos.y() / 32);
 	if (m_frame_selection) {
@@ -69,7 +92,20 @@ void PickerCharsetWidget::imageChanged(QPixmap image) {
 			m_view->scale(2.0, 2.0);
 			m_pixmap = new QGraphicsPixmapItem();
 		}
-		m_pixmap->setPixmap(withTransparency(image));
+		m_tiles = image.isNull();
+		if (m_tiles) {
+			// No CharSet: an upper layer tile of the map's chipset
+			QPixmap tiles(12 * 16, 12 * 16);
+			tiles.fill(Qt::transparent);
+			core().beginPainting(tiles);
+			for (int tile = 0; tile < kTiles; ++tile) {
+				core().renderTile(static_cast<short>(10000 + tile), QRect(tilePos(tile), QSize(16, 16)));
+			}
+			core().endPainting();
+			m_pixmap->setPixmap(tiles);
+		} else {
+			m_pixmap->setPixmap(withTransparency(image));
+		}
 		m_view->setItem(m_pixmap);
 		updateRect();
 		return;
@@ -108,11 +144,17 @@ void PickerCharsetWidget::imageChanged(QPixmap image) {
 
 void PickerCharsetWidget::updateRect() {
 	if (!m_rect) {
+		// Black and white, to be seen on any background
 		m_rect = new QGraphicsRectItem();
-
-		QPen selPen(Qt::white);
-		selPen.setWidth(2);
-		m_rect->setPen(selPen);
+		QPen outer(Qt::black);
+		outer.setWidth(3);
+		outer.setCosmetic(true);
+		m_rect->setPen(outer);
+		auto* inner = new QGraphicsRectItem(m_rect);
+		QPen innerPen(Qt::white);
+		innerPen.setWidth(1);
+		innerPen.setCosmetic(true);
+		inner->setPen(innerPen);
 
 		m_view->scene()->addItem(m_rect);
 	}
@@ -123,9 +165,14 @@ void PickerCharsetWidget::updateRect() {
 		24,
 		32
 	};
-	if (m_frame_selection) {
+	if (m_tiles) {
+		rect = QRect(tilePos(m_tile), QSize(16, 16));
+	} else if (m_frame_selection) {
 		rect.moveTo((m_index % 4) * 72 + m_pattern * 24, (m_index / 4) * 128 + m_direction * 32);
 	}
 
 	m_rect->setRect(rect);
+	for (auto* child : m_rect->childItems()) {
+		static_cast<QGraphicsRectItem*>(child)->setRect(rect);
+	}
 }

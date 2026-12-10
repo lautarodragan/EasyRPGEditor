@@ -53,6 +53,13 @@ public:
 		return m_pattern;
 	}
 
+	/** With frame selection and no CharSet: the upper layer tile of the chipset (0-143) */
+	void setTileIndex(int tile);
+
+	int tileIndex() const {
+		return m_tile;
+	}
+
 private:
 	void updateRect();
 
@@ -60,6 +67,9 @@ private:
 	bool m_frame_selection = false;
 	int m_direction = 0;
 	int m_pattern = 0;
+	/** Showing the chipset tiles instead of a CharSet */
+	bool m_tiles = false;
+	int m_tile = 0;
 	QGraphicsRectItem* m_rect = nullptr;
 	QGraphicsPixmapItem* m_pixmap = nullptr;
 };

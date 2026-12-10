@@ -252,22 +252,32 @@ void EventPageWidget::on_pushSetSprite_clicked()
 		return;
 	}
 
-	auto* widget = new PickerCharsetWidget(m_eventPage->character_index, this);
+	const bool tile = m_eventPage->character_name.empty();
+	auto* widget = new PickerCharsetWidget(tile ? 0 : m_eventPage->character_index, this);
 	widget->setFrameSelection(m_eventPage->character_direction, m_eventPage->character_pattern);
+	widget->setTileIndex(tile ? m_eventPage->character_index : 0);
 	PickerDialog dialog(m_project, FileFinder::FileType::Image, widget, this);
+	dialog.setNoneEntry(tr("(Chipset)"));
+	bool selected = false;
 	QString name;
-	connect(&dialog, &PickerDialog::fileSelected, this, [&name](const QString& baseName) {
+	connect(&dialog, &PickerDialog::fileSelected, this, [&](const QString& baseName) {
+		selected = true;
 		name = baseName;
 	});
 	dialog.setDirectoryAndFile(CHARSET, ToQString(m_eventPage->character_name));
-	if (dialog.exec() != QDialog::Accepted || name.isEmpty()) {
+	if (dialog.exec() != QDialog::Accepted || !selected) {
 		return;
 	}
 
 	m_eventPage->character_name = ToDBString(name);
-	m_eventPage->character_index = widget->index();
-	m_eventPage->character_direction = widget->direction();
-	m_eventPage->character_pattern = widget->pattern();
+	if (name.isEmpty()) {
+		// A tile of the chipset: character_index is the tile
+		m_eventPage->character_index = widget->tileIndex();
+	} else {
+		m_eventPage->character_index = widget->index();
+		m_eventPage->character_direction = widget->direction();
+		m_eventPage->character_pattern = widget->pattern();
+	}
 	updateGraphic();
 }
 
