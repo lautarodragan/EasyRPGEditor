@@ -49,6 +49,11 @@ Kirigami.ScrollablePage {
             targetPage: "AttributePage.qml"
         }
         ListElement {
+            name: qsTr("Tilesets")
+            key: "chipsets"
+            targetPage: "ChipsetPage.qml"
+        }
+        ListElement {
             name: qsTr("System")
             key: "system"
             targetPage: "SystemPage.qml"

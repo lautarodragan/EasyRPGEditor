@@ -73,6 +73,10 @@ int JsonT<LCFTYPE>::num(QString jsonPtr) const {
 		return static_cast<int>(res.value().get());
 	}
 
+	if (auto res = glz::get<uint8_t>(*m_data, ptr)) {
+		return static_cast<int>(res.value().get());
+	}
+
 	qDebug() << "Json::num: Not pointing to int: " << jsonPtr;
 
 	return -0xEA51;
@@ -97,9 +101,18 @@ void JsonT<LCFTYPE>::set(QString jsonPtr, const QVariant& value) {
 	std::string ptr = jsonPtr.toStdString();
 
 	switch (value.typeId()) {
-		case QMetaType::Int:
-			ok = glz::set(m_data, ptr, value.toInt());
+		case QMetaType::Int: {
+			const int v = value.toInt();
+			ok = glz::set(m_data, ptr, v);
+			// Smaller integer types (e.g. chipset data) reject the narrowing int
+			if (!ok && v >= INT16_MIN && v <= INT16_MAX) {
+				ok = glz::set(m_data, ptr, static_cast<int16_t>(v));
+			}
+			if (!ok && v >= 0 && v <= UINT8_MAX) {
+				ok = glz::set(m_data, ptr, static_cast<uint8_t>(v));
+			}
 			break;
+		}
 		case QMetaType::Double:
 			ok = glz::set(m_data, ptr, value.toDouble());
 			break;

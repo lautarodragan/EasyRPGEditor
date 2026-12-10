@@ -483,6 +483,7 @@ set(EDITOR_QML_UI
 	src/ui/common/TextField.qml
 	src/ui/database/ActorPage.qml
 	src/ui/database/AttributePage.qml
+	src/ui/database/ChipsetPage.qml
 	src/ui/database/DatabaseEntryListPage.qml
 	src/ui/database/DatabaseEntryPage.qml
 	src/ui/database/DatabasePage.qml
@@ -524,6 +525,8 @@ set(EDITOR_QML_INTERFACE
 	src/qmlbinding/project_data_gadget.cpp
 	src/qmlbinding/project_data_gadget.h
 	src/ui/picker/charset_painted_item.cpp
+	src/ui/picker/chipset_painted_item.cpp
+	src/ui/picker/chipset_painted_item.h
 	src/ui/picker/charset_painted_item.h
 	src/ui/picker/faceset_painted_item.cpp
 	src/ui/picker/faceset_painted_item.h

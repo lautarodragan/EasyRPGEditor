@@ -17,6 +17,7 @@
 
 #include "project_data_gadget.h"
 #include "common/image_loader.h"
+#include "core.h"
 #include "model/actor.h"
 #include "model/project.h"
 #include "json_view.h"
@@ -68,6 +69,9 @@ QString ProjectDataGadget::findDirectory(const QString& baseDir, const QString& 
 
 QPixmap ProjectDataGadget::loadImage(const QString& dir, const QString& filename) const {
 	QString file = findFile(dir, filename, FileFinder::FileType::Image);
+	if (file.isEmpty() && !filename.isEmpty()) {
+		file = core().rtpPath(dir, filename);
+	}
 	if (file.isEmpty()) {
 		return {};
 	}
