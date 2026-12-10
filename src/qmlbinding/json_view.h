@@ -69,6 +69,22 @@ public:
 	 * @param jsonPtr JSON Pointer
 	 * @return JsonView rooted at the given pointer location
 	 */
+	/**
+	 * @param jsonPtr JSON Pointer to a bit array
+	 * @param index Index of the bit
+	 * @return Value of the bit
+	 */
+	Q_INVOKABLE bool bit(QString jsonPtr, int index) const;
+
+	/**
+	 * Writes a bit of a bit array
+	 *
+	 * @param jsonPtr JSON Pointer to a bit array
+	 * @param index Index of the bit
+	 * @param value Value to write
+	 */
+	Q_INVOKABLE void setBit(QString jsonPtr, int index, bool value);
+
 	Q_INVOKABLE JsonView* subtree(QString jsonPtr);
 
 	/**

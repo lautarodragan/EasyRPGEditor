@@ -32,6 +32,8 @@ public:
 	int num(QString jsonPtr) const override;
 	bool boolean(QString jsonPtr) const override;
 	void set(QString jsonPtr, const QVariant& value) override;
+	bool bit(QString jsonPtr, int index) const override;
+	void setBit(QString jsonPtr, int index, bool value) override;
 	QVariant subtree(QString jsonPtr) override;
 	QVariant list(QString jsonPtr) override;
 	QString toJson(QString jsonPtr) const override;

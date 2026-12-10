@@ -17,7 +17,9 @@ Controls.SpinBox {
     property string prefix: ""
     property string suffix: ""
 
-    onValueChanged: {
+    // Only write on user interaction. Writing on every change would store
+    // clamped values while from/to are still being initialized.
+    onValueModified: {
         if (jsonData !== null && key !== "") {
             jsonData.set(key, value)
         }

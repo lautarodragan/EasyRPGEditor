@@ -142,6 +142,59 @@ void JsonT<LCFTYPE>::set(QString jsonPtr, const QVariant& value) {
 	}
 }
 
+template<typename LCFTYPE>
+bool JsonT<LCFTYPE>::bit(QString jsonPtr, int index) const {
+	bool result = false;
+	bool found = false;
+
+	glz::seek([&](auto& val) {
+		using T = std::decay_t<decltype(val)>;
+		if constexpr (std::is_same_v<T, lcf::DBBitArray>) {
+			found = true;
+			if (index >= 0 && index < static_cast<int>(val.size())) {
+				result = val[index];
+			}
+		}
+	}, *m_data, jsonPtr.toStdString());
+
+	if (!found) {
+		qDebug() << "Json::bit: Not pointing to a bit array: " << jsonPtr;
+	}
+
+	return result;
+}
+
+template<typename LCFTYPE>
+void JsonT<LCFTYPE>::setBit(QString jsonPtr, int index, bool value) {
+	if (index < 0) {
+		return;
+	}
+
+	bool found = false;
+
+	glz::seek([&](auto& val) {
+		using T = std::decay_t<decltype(val)>;
+		if constexpr (std::is_same_v<T, lcf::DBBitArray>) {
+			found = true;
+			if (index >= static_cast<int>(val.size())) {
+				if (!value) {
+					return;
+				}
+				lcf::DBBitArray grown(index + 1);
+				std::copy(val.begin(), val.end(), grown.begin());
+				val = std::move(grown);
+			}
+			val[index] = value;
+		}
+	}, *m_data, jsonPtr.toStdString());
+
+	if (!found) {
+		qDebug() << "Json::setBit: Not pointing to a bit array: " << jsonPtr;
+	} else {
+		emit valueChanged(jsonPtr);
+	}
+}
+
 template <typename T>
 concept IsVector = requires {
 	typename T::value_type;

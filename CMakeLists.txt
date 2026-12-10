@@ -472,6 +472,7 @@ set(EDITOR_SOURCES
 )
 
 set(EDITOR_QML_UI
+	src/ui/common/BitSetList.qml
 	src/ui/common/Card.qml
 	src/ui/common/CheckBox.qml
 	src/ui/common/ComboBox.qml

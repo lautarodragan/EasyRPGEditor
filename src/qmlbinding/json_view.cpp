@@ -74,6 +74,14 @@ void JsonView::set(QString jsonPtr, const QVariant& value) {
 	qobject_cast<Json*>(parent())->set(makePath(m_pathPrefix, jsonPtr), value);
 }
 
+bool JsonView::bit(QString jsonPtr, int index) const {
+	return qobject_cast<Json*>(parent())->bit(makePath(m_pathPrefix, jsonPtr), index);
+}
+
+void JsonView::setBit(QString jsonPtr, int index, bool value) {
+	qobject_cast<Json*>(parent())->setBit(makePath(m_pathPrefix, jsonPtr), index, value);
+}
+
 JsonView* JsonView::subtree(QString jsonPtr) {
 	return qvariant_cast<JsonView*>(qobject_cast<Json*>(parent())->subtree(makePath(m_pathPrefix, jsonPtr)));
 }

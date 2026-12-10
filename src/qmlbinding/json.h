@@ -65,6 +65,22 @@ public:
 	 * @param jsonPtr JSON Pointer
 	 * @return JsonView rooted at the given pointer location
 	 */
+	/**
+	 * @param jsonPtr JSON Pointer to a bit array (e.g. a set of actors)
+	 * @param index Index of the bit
+	 * @return Value of the bit, false when out of range
+	 */
+	Q_INVOKABLE virtual bool bit(QString jsonPtr, int index) const = 0;
+
+	/**
+	 * Writes a bit of a bit array. The array grows when necessary.
+	 *
+	 * @param jsonPtr JSON Pointer to a bit array
+	 * @param index Index of the bit
+	 * @param value Value to write
+	 */
+	Q_INVOKABLE virtual void setBit(QString jsonPtr, int index, bool value) = 0;
+
 	Q_INVOKABLE virtual QVariant subtree(QString jsonPtr) = 0;
 
 	/**
