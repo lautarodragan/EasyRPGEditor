@@ -153,6 +153,8 @@ private:
 	void filterMapTree(const QString& text);
 	bool filterMapTreeItem(QTreeWidgetItem* item, const QString& text);
 	void openFirstFilteredMap();
+	bool mapMatchesFilter(QTreeWidgetItem* item, const QString& needle) const;
+	void selectFilteredMap();
 	void closeEvent(QCloseEvent *event);
 	bool saveAll();
 	bool removeDir(const QString & dirName, const QString &root);

@@ -1404,6 +1404,8 @@ void MainWindow::setupMapFilter() {
 	m_mapFilter->setPlaceholderText(tr("Search maps by name or ID (Ctrl+F)"));
 	m_mapFilter->setClearButtonEnabled(true);
 	ui->widgetBar2->layout()->addWidget(m_mapFilter);
+	// Tab moves from the search field to the tree, Shift+Tab back
+	QWidget::setTabOrder(m_mapFilter, ui->treeMap);
 
 	connect(m_mapFilter, &QLineEdit::textChanged, this, &MainWindow::filterMapTree);
 	connect(m_mapFilter, &QLineEdit::returnPressed, this, &MainWindow::openFirstFilteredMap);
@@ -1431,28 +1433,44 @@ void MainWindow::setupMapFilter() {
 	// Down in the search field moves to the tree, to pick a result with the keyboard
 	auto* down = new QShortcut(QKeySequence(Qt::Key_Down), m_mapFilter, nullptr, nullptr, Qt::WidgetShortcut);
 	connect(down, &QShortcut::activated, this, [this]() {
-		ui->treeMap->setFocus();
-		QTreeWidgetItem* current = ui->treeMap->currentItem();
-		const QString needle = m_mapFilter->text().trimmed();
-		if (needle.isEmpty() && current) {
-			return;
-		}
+		ui->treeMap->setFocus(Qt::OtherFocusReason);
+	});
 
-		// Select the first map matching the search
-		bool is_number = false;
-		const int number = needle.toInt(&is_number);
-		for (QTreeWidgetItemIterator it(ui->treeMap); *it; ++it) {
-			const int map_id = (*it)->data(1, Qt::DisplayRole).toInt();
-			if ((*it)->isHidden() || map_id == 0) {
-				continue;
-			}
-			if (needle.isEmpty() || (is_number && number == map_id) ||
-					(*it)->data(0, Qt::DisplayRole).toString().contains(needle, Qt::CaseInsensitive)) {
-				ui->treeMap->setCurrentItem(*it);
-				break;
-			}
+	// Entering the tree from the search field (Down or Tab) selects a result
+	connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
+		if (old == m_mapFilter && now == ui->treeMap) {
+			selectFilteredMap();
 		}
 	});
+}
+
+bool MainWindow::mapMatchesFilter(QTreeWidgetItem* item, const QString& needle) const {
+	const int map_id = item->data(1, Qt::DisplayRole).toInt();
+	if (map_id == 0 || item->isHidden()) {
+		return false;
+	}
+	bool is_number = false;
+	const int number = needle.toInt(&is_number);
+	return needle.isEmpty() || (is_number && number == map_id) ||
+		item->data(0, Qt::DisplayRole).toString().contains(needle, Qt::CaseInsensitive);
+}
+
+void MainWindow::selectFilteredMap() {
+	const QString needle = m_mapFilter->text().trimmed();
+	QTreeWidgetItem* current = ui->treeMap->currentItem();
+
+	// Keep the selection when it is already a result
+	if (current && (needle.isEmpty() ? !current->isHidden() : mapMatchesFilter(current, needle))) {
+		return;
+	}
+
+	for (QTreeWidgetItemIterator it(ui->treeMap); *it; ++it) {
+		if (mapMatchesFilter(*it, needle)) {
+			ui->treeMap->setCurrentItem(*it);
+			ui->treeMap->scrollToItem(*it);
+			break;
+		}
+	}
 }
 
 bool MainWindow::filterMapTreeItem(QTreeWidgetItem* item, const QString& text) {
