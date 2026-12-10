@@ -32,6 +32,7 @@
 #include <QToolBar>
 #include <QTreeWidgetItemIterator>
 #include <QAction>
+#include <QShortcut>
 #include <QCloseEvent>
 #include <QApplication>
 #include <QFileInfo>
@@ -1416,6 +1417,42 @@ void MainWindow::setupMapFilter() {
 		m_mapFilter->selectAll();
 	});
 	addAction(focus);
+
+	// Enter opens the selected map when the tree has focus
+	for (auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+		auto* open = new QShortcut(QKeySequence(key), ui->treeMap, nullptr, nullptr, Qt::WidgetShortcut);
+		connect(open, &QShortcut::activated, this, [this]() {
+			if (auto* item = ui->treeMap->currentItem()) {
+				on_treeMap_itemDoubleClicked(item, 0);
+			}
+		});
+	}
+
+	// Down in the search field moves to the tree, to pick a result with the keyboard
+	auto* down = new QShortcut(QKeySequence(Qt::Key_Down), m_mapFilter, nullptr, nullptr, Qt::WidgetShortcut);
+	connect(down, &QShortcut::activated, this, [this]() {
+		ui->treeMap->setFocus();
+		QTreeWidgetItem* current = ui->treeMap->currentItem();
+		const QString needle = m_mapFilter->text().trimmed();
+		if (needle.isEmpty() && current) {
+			return;
+		}
+
+		// Select the first map matching the search
+		bool is_number = false;
+		const int number = needle.toInt(&is_number);
+		for (QTreeWidgetItemIterator it(ui->treeMap); *it; ++it) {
+			const int map_id = (*it)->data(1, Qt::DisplayRole).toInt();
+			if ((*it)->isHidden() || map_id == 0) {
+				continue;
+			}
+			if (needle.isEmpty() || (is_number && number == map_id) ||
+					(*it)->data(0, Qt::DisplayRole).toString().contains(needle, Qt::CaseInsensitive)) {
+				ui->treeMap->setCurrentItem(*it);
+				break;
+			}
+		}
+	});
 }
 
 bool MainWindow::filterMapTreeItem(QTreeWidgetItem* item, const QString& text) {
