@@ -19,6 +19,8 @@
 
 #include <QFile>
 #include <QMainWindow>
+#include <QLineEdit>
+#include <QHash>
 #include <QPointer>
 #include <QSettings>
 #include <QTreeWidgetItem>
@@ -147,6 +149,10 @@ private:
 	void refreshIcons();
 	QIcon themeIcon(const QString& name) const;
 	void updateTreeIcon(QTreeWidgetItem* item);
+	void setupMapFilter();
+	void filterMapTree(const QString& text);
+	bool filterMapTreeItem(QTreeWidgetItem* item, const QString& text);
+	void openFirstFilteredMap();
 	void closeEvent(QCloseEvent *event);
 	bool saveAll();
 	bool removeDir(const QString & dirName, const QString &root);
@@ -169,6 +175,9 @@ private:
 	QString m_copiedMap;
 	int copiedMapId;
 	SearchDialog *searchdialog;
+	QLineEdit* m_mapFilter = nullptr;
+	/** Expanded state of the map tree before filtering, restored afterwards */
+	QHash<QTreeWidgetItem*, bool> m_mapTreeExpanded;
 };
 
 

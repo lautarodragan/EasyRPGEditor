@@ -30,6 +30,8 @@
 #include <lcf/rpg/music.h>
 #include <QImage>
 #include <QToolBar>
+#include <QTreeWidgetItemIterator>
+#include <QAction>
 #include <QCloseEvent>
 #include <QApplication>
 #include <QFileInfo>
@@ -123,6 +125,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	// Created hardcoded toolbar for palette window.
 	ui->widgetBar->layout()->addWidget(ui->toolBar);
 	ui->widgetBar2->layout()->addWidget(ui->toolBar2);
+	setupMapFilter();
 	//Create dialogs
 	dlg_resource = new ResourceManagerDialog(this);
 	dlg_resource->setModal(true);
@@ -202,6 +205,7 @@ void MainWindow::LoadProject(QString foldername)
 	//QList<QVariant> m_mapList = m_projSett->value(MAPS, QList<QVariant>()).toList();
 	//QList<QVariant> m_scaleList = m_projSett->value(SCALES, QList<QVariant>()).toList();
 	m_settings.setValue(CURRENT_PROJECT_KEY, core().project()->projectDir().absolutePath());
+	m_mapFilter->clear();
 	ui->treeMap->clear();
 	QTreeWidgetItem *root = new QTreeWidgetItem();
 	root->setData(1, Qt::DisplayRole, 0);
@@ -374,6 +378,7 @@ void MainWindow::ImportProject(const QDir& src_dir, QDir& target_dir, bool conve
 
 	QList<QVariant> m_mapList;
 	QList<QVariant> m_scaleList;
+	m_mapFilter->clear();
 	ui->treeMap->clear();
 	QTreeWidgetItem *root = new QTreeWidgetItem();
 	root->setData(1, Qt::DisplayRole, 0);
@@ -801,6 +806,7 @@ void MainWindow::on_actionProjectClose_triggered()
 	int result = saveAll();
 
 	if (result == true) {
+		m_mapFilter->clear();
 		ui->treeMap->clear();
 		while (ui->tabMap->currentIndex() != -1)
 			removeView(currentScene()->id());
@@ -1392,8 +1398,115 @@ QIcon MainWindow::themeIcon(const QString& name) const {
 	return QIcon(theme + "/" + name);
 }
 
+void MainWindow::setupMapFilter() {
+	m_mapFilter = new QLineEdit(ui->widgetBar2);
+	m_mapFilter->setPlaceholderText(tr("Search maps by name or ID (Ctrl+F)"));
+	m_mapFilter->setClearButtonEnabled(true);
+	ui->widgetBar2->layout()->addWidget(m_mapFilter);
+
+	connect(m_mapFilter, &QLineEdit::textChanged, this, &MainWindow::filterMapTree);
+	connect(m_mapFilter, &QLineEdit::returnPressed, this, &MainWindow::openFirstFilteredMap);
+
+	auto* focus = new QAction(this);
+	focus->setShortcut(QKeySequence::Find);
+	focus->setShortcutContext(Qt::WindowShortcut);
+	connect(focus, &QAction::triggered, this, [this]() {
+		ui->dockMapTree->show();
+		m_mapFilter->setFocus();
+		m_mapFilter->selectAll();
+	});
+	addAction(focus);
+}
+
+bool MainWindow::filterMapTreeItem(QTreeWidgetItem* item, const QString& text) {
+	bool child_match = false;
+	for (int i = 0; i < item->childCount(); ++i) {
+		// No short circuit: every child must update its visibility
+		child_match = filterMapTreeItem(item->child(i), text) || child_match;
+	}
+
+	const int map_id = item->data(1, Qt::DisplayRole).toInt();
+	bool is_number = false;
+	const int number = text.toInt(&is_number);
+
+	bool match = text.isEmpty()
+		|| item->data(0, Qt::DisplayRole).toString().contains(text, Qt::CaseInsensitive)
+		|| (is_number && map_id != 0 && number == map_id);
+
+	// The root is always shown
+	item->setHidden(!(match || child_match || map_id == 0));
+	if (!text.isEmpty() && child_match) {
+		item->setExpanded(true);
+	}
+	return match && map_id != 0 ? true : child_match;
+}
+
+void MainWindow::filterMapTree(const QString& text) {
+	QTreeWidgetItem* root = ui->treeMap->topLevelItemCount() > 0 ? ui->treeMap->topLevelItem(0) : nullptr;
+	if (!root) {
+		return;
+	}
+
+	const QString needle = text.trimmed();
+
+	if (!needle.isEmpty() && m_mapTreeExpanded.isEmpty()) {
+		// Remember the expanded state before the filter changes it
+		for (auto* item : m_treeItems) {
+			m_mapTreeExpanded[item] = item->isExpanded();
+		}
+	}
+
+	filterMapTreeItem(root, needle);
+
+	if (needle.isEmpty() && !m_mapTreeExpanded.isEmpty()) {
+		for (auto it = m_mapTreeExpanded.constBegin(); it != m_mapTreeExpanded.constEnd(); ++it) {
+			// Items can be gone after the tree was rebuilt
+			if (m_treeItems.values().contains(it.key())) {
+				it.key()->setExpanded(it.value());
+			}
+		}
+		m_mapTreeExpanded.clear();
+		if (ui->treeMap->currentItem()) {
+			ui->treeMap->scrollToItem(ui->treeMap->currentItem());
+		}
+	}
+}
+
+void MainWindow::openFirstFilteredMap() {
+	const QString needle = m_mapFilter->text().trimmed();
+	if (needle.isEmpty()) {
+		return;
+	}
+
+	bool is_number = false;
+	const int number = needle.toInt(&is_number);
+
+	QTreeWidgetItem* found = nullptr;
+	// An exact ID wins over name matches
+	if (is_number && m_treeItems.contains(number) && number != 0) {
+		found = m_treeItems[number];
+	} else {
+		for (QTreeWidgetItemIterator it(ui->treeMap); *it; ++it) {
+			if ((*it)->data(1, Qt::DisplayRole).toInt() != 0 &&
+					(*it)->data(0, Qt::DisplayRole).toString().contains(needle, Qt::CaseInsensitive)) {
+				found = *it;
+				break;
+			}
+		}
+	}
+
+	if (found) {
+		ui->treeMap->setCurrentItem(found);
+		ui->treeMap->scrollToItem(found);
+		on_treeMap_itemDoubleClicked(found, 0);
+	}
+}
+
 void MainWindow::updateTreeIcon(QTreeWidgetItem* item) {
 	int map_id = item->data(1, Qt::DisplayRole).toInt();
+	if (map_id != 0) {
+		item->setToolTip(0, tr("Map ID: %1").arg(map_id, 4, 10, QChar('0')));
+	}
 	if (map_id == 0) {
 		item->setIcon(0, themeIcon("folder"));
 	} else if (core().project()->projectData().isEditableMap(map_id)) {
