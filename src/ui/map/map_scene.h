@@ -121,7 +121,10 @@ private:
 	void updateArea(int x1, int y1, int x2, int y2);
 	void redrawLayer(Core::Layer layer);
 	void redrawVisibleLayers();
-	bool m_scrollRedrawPending = false;
+	/** Tiles of the map inside the view */
+	QRect visibleTiles() const;
+	/** Tiles drawn in the pixmap of each layer: the visible ones and a margin around them */
+	QRect m_drawnTiles[2];
 	void drawPen();
 	void drawRect();
 	void drawFill(int terrain_id, int x, int y);

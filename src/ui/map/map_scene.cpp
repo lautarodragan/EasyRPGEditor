@@ -280,17 +280,26 @@ void MapScene::scheduleScrollRedraw()
 	// The panorama is placed relative to the view, not to the map
 	if (m_map && m_map->parallax_flag)
 		m_view->viewport()->update();
-	// Scrolling sends many events in a row (smooth scrolling, touchpads):
-	// redraw once for all of them, and only the visible tiles. Reloading the
-	// chipset and the event graphics on each one kept the main thread busy,
-	// which also cut the music of the Jukebox.
-	if (m_scrollRedrawPending)
+	// The layers are drawn with a margin around the view, so most scroll
+	// events need no drawing. When the view leaves the margin, draw at once:
+	// drawing later leaves the uncovered part empty for a moment. Reloading
+	// the chipset and the event graphics on each event kept the main thread
+	// busy, which also cut the music of the Jukebox.
+	const QRect visible = visibleTiles();
+	if (m_drawnTiles[Core::LOWER].contains(visible) && m_drawnTiles[Core::UPPER].contains(visible))
 		return;
-	m_scrollRedrawPending = true;
-	QTimer::singleShot(0, this, [this] {
-		m_scrollRedrawPending = false;
-		redrawVisibleLayers();
-	});
+	redrawVisibleLayers();
+}
+
+QRect MapScene::visibleTiles() const
+{
+	if (s_tileSize <= 0)
+		return QRect();
+	const int x = m_view->horizontalScrollBar()->value() / s_tileSize;
+	const int y = m_view->verticalScrollBar()->value() / s_tileSize;
+	const int x2 = (m_view->horizontalScrollBar()->value() + m_view->viewport()->width()) / s_tileSize;
+	const int y2 = (m_view->verticalScrollBar()->value() + m_view->viewport()->height()) / s_tileSize;
+	return QRect(QPoint(x, y), QPoint(x2, y2)).intersected(QRect(0, 0, m_map->width, m_map->height));
 }
 
 void MapScene::redrawVisibleLayers()
@@ -819,27 +828,23 @@ void MapScene::updateArea(int x1, int y1, int x2, int y2)
 
 void MapScene::redrawLayer(Core::Layer layer)
 {
-	QSize size = m_view->size();
-	if (size.width() > m_map->width*s_tileSize)
-		size.setWidth(m_map->width*s_tileSize);
-	else
-		size.setWidth(size.width()+s_tileSize);
-	if (size.height() > m_map->height*s_tileSize)
-		size.setHeight(m_map->height*s_tileSize);
-	else
-		size.setHeight(size.height()+s_tileSize);
-	int start_x = m_view->horizontalScrollBar()->value()/s_tileSize;
-	int start_y = m_view->verticalScrollBar()->value()/s_tileSize;
-	int end_x = start_x+(size.width()-1)/s_tileSize;
-	int end_y = start_y+(size.height()-1)/s_tileSize;
-	QPixmap pix(size);
+	// A quarter of the view on each side, enough for fast scrolling
+	const QRect visible = visibleTiles();
+	const int margin_x = std::max(2, visible.width() / 4);
+	const int margin_y = std::max(2, visible.height() / 4);
+	const QRect area = visible.adjusted(-margin_x, -margin_y, margin_x, margin_y)
+		.intersected(QRect(0, 0, m_map->width, m_map->height));
+	m_drawnTiles[layer] = area;
+	if (area.isEmpty())
+		return;
+	const int start_x = area.x();
+	const int start_y = area.y();
+	QPixmap pix(area.width() * s_tileSize, area.height() * s_tileSize);
 	pix.fill(QColor(0,0,0,0));
 	core().beginPainting(pix);
-	for (int x = start_x; x <= end_x; x++)
-		for (int y = start_y; y <= end_y; y++)
+	for (int x = area.left(); x <= area.right(); x++)
+		for (int y = area.top(); y <= area.bottom(); y++)
 		{
-			if (x >= m_map->width || y >= m_map->height)
-				continue;
 			QRect dest_rect((x-start_x)* s_tileSize,
 					   (y-start_y)* s_tileSize,
 					   s_tileSize,
