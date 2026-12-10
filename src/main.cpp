@@ -40,6 +40,7 @@ void setupCommandLineParser(QCommandLineParser& parser) {
 		"Open the command editors, event dialogs, map properties and database of the project "
 		"and accept them without changes, printing what changes. Saves nothing. "
 		"Exits with 1 if anything changed. For testing.", "project"});
+	parser.addPositionalArgument("project", QCoreApplication::translate("main", "Project folder to open (EasyRPG or RPG Maker 2000/2003)."), "[project]");
 }
 
 // Handles --help and --version (both exit) without creating a window
@@ -162,9 +163,7 @@ int main(int argc, char *argv[]) {
 
 	// a project folder on the command line, else the last opened project
 	QCommandLineParser parser;
-	parser.setApplicationDescription("EasyRPG Editor");
-	parser.addHelpOption();
-	parser.addPositionalArgument("project", QCoreApplication::translate("main", "Project folder to open (EasyRPG or RPG Maker 2000/2003)."), "[project]");
+	setupCommandLineParser(parser);
 	parser.process(app);
 	const QStringList args = parser.positionalArguments();
 	if (!args.isEmpty()) {
