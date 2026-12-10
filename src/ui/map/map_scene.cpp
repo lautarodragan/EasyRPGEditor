@@ -17,6 +17,8 @@
 
 #include "map_scene.h"
 #include <QTimer>
+#include <algorithm>
+#include <cmath>
 #include <QAction>
 #include <QDialogButtonBox>
 #include <QGraphicsBlurEffect>
@@ -275,6 +277,9 @@ void MapScene::redrawMap()
 
 void MapScene::scheduleScrollRedraw()
 {
+	// The panorama is placed relative to the view, not to the map
+	if (m_map && m_map->parallax_flag)
+		m_view->viewport()->update();
 	// Scrolling sends many events in a row (smooth scrolling, touchpads):
 	// redraw once for all of them, and only the visible tiles. Reloading the
 	// chipset and the event graphics on each one kept the main thread busy,
@@ -757,7 +762,7 @@ void MapScene::redrawTile(const Core::Layer &layer,
 	switch (layer)
 	{
 	case (Core::LOWER):
-		core().renderTile(m_lower[static_cast<size_t>(_index(x,y))],dest_rec);
+		core().renderTile(m_lower[static_cast<size_t>(_index(x,y))], dest_rec, false);
 		break;
 	case (Core::UPPER):
 		core().renderTile(m_upper[static_cast<size_t>(_index(x,y))],dest_rec);
@@ -1084,6 +1089,60 @@ void MapScene::redrawPanorama() {
 	} else {
 		core().LoadBackground(QString());
 	}
+	m_panorama = core().background();
+	update();
+}
+
+namespace {
+	/**
+	 * Offset of the panorama in game pixels for a camera at camera_pos, as in
+	 * Game_Map::Parallax of EasyRPG Player: with scrolling the panorama moves at
+	 * half the speed of the map; without it, a panorama larger than the screen
+	 * moves so that its edges meet the edges of the map, and one that fits stays
+	 * still, like a map that loops.
+	 */
+	double panoramaOffset(bool scroll, bool loop, double camera_pos, double screen_size, int map_size, int panorama_size) {
+		if (scroll)
+			return camera_pos / 2;
+		if (loop)
+			return 0;
+		const int tiles_per_screen = static_cast<int>(std::ceil(screen_size / 16));
+		const int w = map_size - tiles_per_screen * 16;
+		if (w <= 0 || panorama_size <= screen_size)
+			return 0;
+		return std::min<double>(w, panorama_size - screen_size) * std::clamp(camera_pos / w, 0.0, 1.0);
+	}
+}
+
+void MapScene::drawBackground(QPainter *painter, const QRectF &rect) {
+	const QRectF map_rect = rect.intersected(sceneRect());
+	if (map_rect.isEmpty() || m_panorama.isNull())
+		return;
+	if (!m_map->parallax_flag) {
+		painter->fillRect(map_rect, Qt::magenta);
+		return;
+	}
+
+	// The view is the screen of the game; the panorama is scaled like the tiles
+	const double zoom = s_tileSize / 16.0;
+	const QRectF screen = m_view->mapToScene(m_view->viewport()->rect()).boundingRect();
+	const bool loop_x = m_map->scroll_type == lcf::rpg::Map::ScrollType_horizontal || m_map->scroll_type == lcf::rpg::Map::ScrollType_both;
+	const bool loop_y = m_map->scroll_type == lcf::rpg::Map::ScrollType_vertical || m_map->scroll_type == lcf::rpg::Map::ScrollType_both;
+	const double ox = panoramaOffset(m_map->parallax_loop_x, loop_x, screen.x() / zoom, screen.width() / zoom,
+		m_map->width * 16, m_panorama.width());
+	const double oy = panoramaOffset(m_map->parallax_loop_y, loop_y, screen.y() / zoom, screen.height() / zoom,
+		m_map->height * 16, m_panorama.height());
+
+	// Work in game pixels; the panorama repeats from origin
+	const QPointF origin(screen.x() / zoom - ox, screen.y() / zoom - oy);
+	const QRectF target(map_rect.topLeft() / zoom, map_rect.size() / zoom);
+	auto wrap = [](double v, int size) { return std::fmod(std::fmod(v, size) + size, size); };
+	painter->save();
+	painter->setClipRect(map_rect);
+	painter->scale(zoom, zoom);
+	painter->drawTiledPixmap(target, m_panorama,
+		QPointF(wrap(target.x() - origin.x(), m_panorama.width()), wrap(target.y() - origin.y(), m_panorama.height())));
+	painter->restore();
 }
 
 void MapScene::redrawGrid() {

@@ -66,6 +66,8 @@ public:
 	int chipsetId() const { return m_chipset.ID; }
 	/** Name of the loaded panorama, empty when none */
 	const QString& backgroundName() const { return m_backgroundName; }
+	/** The panorama of the map loaded last, or a magenta fill when it has none */
+	const QPixmap& background() const { return m_background; }
 
 	int tileSize();
 	void setTileSize(int tileSize);
@@ -82,7 +84,8 @@ public:
 	void setGameTitle(const QString &gameTitle);
 
 	void beginPainting(QPixmap &dest);
-	void renderTile(const short &tile_id, const QRect &dest_rect);
+	/** Draws a tile. Lower layer tiles are drawn over the background unless fill_background is false. */
+	void renderTile(const short &tile_id, const QRect &dest_rect, bool fill_background = true);
 	void renderEvent(const lcf::rpg::Event& event, const QRect &dest_rect);
 	/** Returns the 24x32 CharSet frame of an event page, or a null pixmap for tile graphics */
 	QPixmap eventGraphic(const lcf::rpg::EventPage& page);

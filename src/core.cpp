@@ -706,9 +706,9 @@ void Core::beginPainting(QPixmap &dest)
 	m_painter.setPen(Qt::yellow);
 }
 
-void Core::renderTile(const short &tile_id, const QRect &dest_rect)
+void Core::renderTile(const short &tile_id, const QRect &dest_rect, bool fill_background)
 {
-	if (tile_id < 10000)
+	if (fill_background && tile_id < 10000)
 		m_painter.fillRect(dest_rect, QBrush(m_background));
 	m_painter.drawPixmap(dest_rect, m_tileCache[tile_id]);
 }

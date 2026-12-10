@@ -105,6 +105,8 @@ protected:
 	void mouseMoveEvent(QGraphicsSceneMouseEvent *event);
 	void mouseReleaseEvent(QGraphicsSceneMouseEvent *event);
 	void mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event);
+	/** Draws the panorama behind the tiles, placed in the view as the game places it on screen */
+	void drawBackground(QPainter *painter, const QRectF &rect) override;
 
 private:
 	int _x(int index);
@@ -150,6 +152,7 @@ private:
 	int lst_x;
 	int lst_y;
 	QGraphicsView* m_view;
+	QPixmap m_panorama;
 	bool m_drawing;
 	bool m_cancelled;
 	bool m_selecting;
