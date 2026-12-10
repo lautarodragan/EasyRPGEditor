@@ -590,7 +590,11 @@ void Core::setTileSize(int tile_size)
 
 QString Core::rtpPath(const QString &folder, const QString &filename) const
 {
-	return m_rtpDir+folder+filename;
+	if (filename.isEmpty())
+		return m_rtpDir;
+	if (m_rtpDir.isEmpty())
+		return QString();
+	return FileFinder::Find(QDir(m_rtpDir), folder, filename, FileFinder::FileType::Image);
 }
 
 Core::Layer Core::layer()

@@ -24,7 +24,7 @@
 #include "common/filefinder.h"
 
 class ProjectData;
-class QFileSystemModel;
+class QStandardItemModel;
 class QAbstractButton;
 class PickerChildWidget;
 
@@ -44,6 +44,13 @@ public:
 	/** Only browse files, with a single Close button */
 	void setBrowseOnly();
 
+	/**
+	 * Adds an entry without a file at the top of the list, selected when the
+	 * initial file is empty. Choosing it emits fileSelected with an empty name.
+	 * Call before setDirectoryAndFile.
+	 */
+	void setNoneEntry(const QString& label);
+
 signals:
 	void fileSelected(QString baseName);
 
@@ -56,9 +63,14 @@ protected:
 	Ui::PickerDialog *ui;
 
 private:
+	/** Lists the files of dir in the project and then the ones of the RTP that the project lacks */
+	void fillList(const QString& dir);
+	void showFile(const QString& path);
+
 	ProjectData& m_project;
 	QDir m_dir;
 	QFileInfo m_currentFile;
-	QFileSystemModel* m_model = nullptr;
+	QStandardItemModel* m_model = nullptr;
+	QString m_noneLabel;
 	FileFinder::FileType m_file_type;
 };

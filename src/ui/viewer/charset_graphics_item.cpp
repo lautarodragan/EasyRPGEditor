@@ -76,6 +76,8 @@ void CharSetGraphicsItem::refresh(QString filename, int index) {
 	if (m_filename != filename) {
 		m_filename = filename;
 		QString path = m_project.project().findFile(CHARSET, filename, FileFinder::FileType::Image);
+		if (path.isEmpty() && !filename.isEmpty())
+			path = core().rtpPath(CHARSET, filename);
 		if (!path.isEmpty()) {
 			m_image = ImageLoader::Load(path);
 			// Like the game and the map: the first palette color is transparent

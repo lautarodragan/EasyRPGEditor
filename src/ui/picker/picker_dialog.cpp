@@ -20,7 +20,10 @@
 #include "model/project.h"
 #include "common/image_loader.h"
 #include "picker_child_widget.h"
-#include <QFileSystemModel>
+#include <QStandardItemModel>
+#include <QFont>
+#include <QMap>
+#include "core.h"
 #include <QGraphicsScene>
 #include <QAbstractButton>
 #include <QDialogButtonBox>
@@ -38,14 +41,9 @@ PickerDialog::PickerDialog(ProjectData &project, FileFinder::FileType file_type,
 	ui->filesystemView->setRootIsDecorated(false);
 	ui->filesystemView->setHeaderHidden(true);
 
-	m_model = new QFileSystemModel(this);
-	m_model->setReadOnly(true);
+	m_model = new QStandardItemModel(this);
 	ui->filesystemView->setModel(m_model);
-
-	// Hide columns except name
-	for (int i = 1; i <= 3; ++i) {
-		ui->filesystemView->setColumnHidden(i, true);
-	}
+	ui->filesystemView->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
 	QObject::connect(ui->buttonBox, &QDialogButtonBox::clicked, this, &PickerDialog::buttonClicked);
 
@@ -70,7 +68,7 @@ PickerDialog::~PickerDialog() {
 void PickerDialog::buttonClicked(QAbstractButton* button) {
 	switch (ui->buttonBox->standardButton(button)) {
 		case QDialogButtonBox::Ok:
-			emit fileSelected(m_currentFile.baseName());
+			emit fileSelected(m_currentFile.completeBaseName());
 			QDialog::accept();
 			break;
 		case QDialogButtonBox::Cancel:
@@ -78,7 +76,7 @@ void PickerDialog::buttonClicked(QAbstractButton* button) {
 			QDialog::reject();
 			break;
 		case QDialogButtonBox::Apply:
-			emit fileSelected(m_currentFile.baseName());
+			emit fileSelected(m_currentFile.completeBaseName());
 			break;
 		case QDialogButtonBox::Help:
 			// TODO
@@ -88,24 +86,80 @@ void PickerDialog::buttonClicked(QAbstractButton* button) {
 	}
 }
 
-void PickerDialog::setDirectoryAndFile(const QString &dir, const QString& initialFile) {
-	m_dir.setPath(dir);
-	QString path = m_project.project().findDirectory(dir);
-	QString file = m_project.project().findFile(dir, initialFile, m_file_type);
-	m_model->setRootPath(path);
-	ui->filesystemView->setRootIndex(m_model->index(path));
+void PickerDialog::setNoneEntry(const QString& label) {
+	m_noneLabel = label;
+}
 
-	QModelIndex index = m_model->index(file);
-	ui->filesystemView->setCurrentIndex(index);
+void PickerDialog::fillList(const QString& dir) {
+	m_model->clear();
+	const QStringList suffixes = FileFinder::GetFiltersForType(m_file_type);
+	auto matches = [&](const QFileInfo& info) {
+		if (m_file_type == FileFinder::FileType::Default)
+			return true;
+		return suffixes.contains("." + info.suffix().toLower());
+	};
 
-	m_currentFile = QFileInfo(file);
+	// By name without extension, case insensitive, like the game looks them up
+	QMap<QString, QStandardItem*> items;
+	auto add = [&](const QString& path, bool rtp) {
+		if (path.isEmpty())
+			return;
+		for (const QFileInfo& info : QDir(path).entryInfoList(QDir::Files, QDir::Name | QDir::IgnoreCase)) {
+			const QString key = info.completeBaseName().toLower();
+			if (!matches(info) || items.contains(key))
+				continue;
+			auto* item = new QStandardItem(info.completeBaseName());
+			item->setData(info.absoluteFilePath(), Qt::UserRole);
+			if (rtp) {
+				QFont font = item->font();
+				font.setItalic(true);
+				item->setFont(font);
+				item->setToolTip(tr("From the RTP"));
+			}
+			items.insert(key, item);
+		}
+	};
+	add(m_project.project().findDirectory(dir), false);
+	if (!core().rtpPath("").isEmpty())
+		add(FileFinder::Find(QDir(core().rtpPath("")), dir, FileFinder::FileType::Default, QDir::Dirs), true);
 
-	ui->wrappedWidget->fileChanged(m_currentFile.absoluteFilePath());
+	if (!m_noneLabel.isEmpty()) {
+		auto* none = new QStandardItem(m_noneLabel);
+		none->setData(QString(), Qt::UserRole);
+		m_model->appendRow(none);
+	}
+	for (auto* item : items)
+		m_model->appendRow(item);
+}
 
+void PickerDialog::showFile(const QString& path) {
+	m_currentFile = path.isEmpty() ? QFileInfo() : QFileInfo(path);
+	ui->wrappedWidget->fileChanged(path.isEmpty() ? QString() : m_currentFile.absoluteFilePath());
 	if (m_file_type == FileFinder::FileType::Image) {
-		QPixmap image = ImageLoader::Load(m_currentFile.absoluteFilePath());
+		QPixmap image = path.isEmpty() ? QPixmap() : ImageLoader::Load(m_currentFile.absoluteFilePath());
 		ui->wrappedWidget->imageChanged(image);
 	}
+}
+
+void PickerDialog::setDirectoryAndFile(const QString &dir, const QString& initialFile) {
+	m_dir.setPath(dir);
+	fillList(dir);
+
+	// The project's file, else the RTP's, else the none entry
+	QModelIndex index;
+	for (int row = 0; row < m_model->rowCount(); ++row) {
+		QStandardItem* item = m_model->item(row);
+		const bool none = item->data(Qt::UserRole).toString().isEmpty();
+		if ((none && initialFile.isEmpty()) || (!none && item->text().compare(initialFile, Qt::CaseInsensitive) == 0)) {
+			index = item->index();
+			break;
+		}
+	}
+	if (index.isValid()) {
+		ui->filesystemView->setCurrentIndex(index);
+		ui->filesystemView->scrollTo(index);
+	}
+	showFile(index.isValid() ? index.data(Qt::UserRole).toString() : QString());
 }
 
 void PickerDialog::setBrowseOnly() {
@@ -113,12 +167,7 @@ void PickerDialog::setBrowseOnly() {
 }
 
 void PickerDialog::currentFileChanged(const QModelIndex &index) {
-	m_currentFile = m_model->fileInfo(index);
-	ui->wrappedWidget->fileChanged(m_currentFile.absoluteFilePath());
-	if (m_file_type == FileFinder::FileType::Image) {
-		QPixmap image = ImageLoader::Load(m_currentFile.absoluteFilePath());
-		ui->wrappedWidget->imageChanged(image);
-	}
+	showFile(index.data(Qt::UserRole).toString());
 }
 
 void PickerDialog::viewClicked(const QPointF& pos) {

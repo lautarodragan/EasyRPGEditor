@@ -64,6 +64,8 @@ void FaceSetGraphicsItem::refresh(QString filename, int index) {
 	if (m_filename != filename) {
 		m_filename = filename;
 		QString path = m_project.project().findFile(FACESET, filename, FileFinder::FileType::Image);
+		if (path.isEmpty() && !filename.isEmpty())
+			path = core().rtpPath(FACESET, filename);
 		if (!path.isEmpty()) {
 			m_image = ImageLoader::Load(path);
 		} else {

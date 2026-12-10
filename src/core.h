@@ -72,6 +72,7 @@ public:
 	int tileSize();
 	void setTileSize(int tileSize);
 
+	/** The image filename in folder of the RTP (empty when not found), or the RTP directory when filename is empty */
 	QString rtpPath(const QString &folder, const QString &filename = QString()) const;
 
 	Layer layer();
