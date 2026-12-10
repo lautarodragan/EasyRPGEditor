@@ -1123,9 +1123,10 @@ void MapScene::drawBackground(QPainter *painter, const QRectF &rect) {
 		return;
 	}
 
-	// The view is the screen of the game; the panorama is scaled like the tiles
+	// The view is the screen of the game, but no larger than the map, which is
+	// centered when smaller; the panorama is scaled like the tiles
 	const double zoom = s_tileSize / 16.0;
-	const QRectF screen = m_view->mapToScene(m_view->viewport()->rect()).boundingRect();
+	const QRectF screen = m_view->mapToScene(m_view->viewport()->rect()).boundingRect().intersected(sceneRect());
 	const bool loop_x = m_map->scroll_type == lcf::rpg::Map::ScrollType_horizontal || m_map->scroll_type == lcf::rpg::Map::ScrollType_both;
 	const bool loop_y = m_map->scroll_type == lcf::rpg::Map::ScrollType_vertical || m_map->scroll_type == lcf::rpg::Map::ScrollType_both;
 	const double ox = panoramaOffset(m_map->parallax_loop_x, loop_x, screen.x() / zoom, screen.width() / zoom,
