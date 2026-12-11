@@ -41,9 +41,11 @@ QString id4(int id) {
 	return QString::number(id).rightJustified(4, '0');
 }
 
-class Searcher {
+} // namespace
+
+class SearcherImpl {
 public:
-	Searcher(const ProjectData& project, const Query& query) :
+	SearcherImpl(const ProjectData& project, const Query& query) :
 		m_project(project), m_query(query) {}
 
 	/** Usages of the reference searched for, empty when there are none */
@@ -239,11 +241,49 @@ public:
 
 private:
 	const ProjectData& m_project;
-	const Query& m_query;
+	const Query m_query;
 	std::vector<Result> m_results;
 };
 
-} // namespace
+Searcher::Searcher(const ProjectData& project, const Query& query) :
+	m_impl(std::make_unique<SearcherImpl>(project, query)) {}
+
+Searcher::~Searcher() = default;
+
+void Searcher::map(int map_id, const lcf::rpg::Map& map) {
+	m_impl->map(map_id, map);
+}
+
+void Searcher::commonEvents() {
+	m_impl->commonEvents();
+}
+
+void Searcher::troops() {
+	m_impl->troops();
+}
+
+void Searcher::database() {
+	m_impl->database();
+}
+
+std::vector<Result> Searcher::take() {
+	return m_impl->take();
+}
+
+std::vector<int> mapIds(const ProjectData& project, const Scope& scope) {
+	std::vector<int> ids;
+	if (!scope.maps) {
+		return ids;
+	}
+	for (const auto& info : project.treeMap().maps) {
+		// 0 is the project, areas have no file
+		if (info.ID > 0 && info.type == lcf::rpg::TreeMap::MapType_map
+				&& (scope.map_id == 0 || scope.map_id == info.ID)) {
+			ids.push_back(info.ID);
+		}
+	}
+	return ids;
+}
 
 QString targetName(const ProjectData& project, Kind kind, int id) {
 	const auto& db = project.database();
@@ -293,22 +333,13 @@ std::vector<Result> search(const ProjectData& project, const Query& query, const
 		const MapLoader& load_map, const Progress& progress) {
 	Searcher searcher(project, query);
 
-	if (scope.maps) {
-		std::vector<int> ids;
-		for (const auto& info : project.treeMap().maps) {
-			// 0 is the project, areas have no file
-			if (info.ID > 0 && info.type == lcf::rpg::TreeMap::MapType_map
-					&& (scope.map_id == 0 || scope.map_id == info.ID)) {
-				ids.push_back(info.ID);
-			}
+	const std::vector<int> ids = mapIds(project, scope);
+	for (size_t i = 0; i < ids.size(); ++i) {
+		if (progress && !progress(static_cast<int>(i), static_cast<int>(ids.size()))) {
+			return searcher.take();
 		}
-		for (size_t i = 0; i < ids.size(); ++i) {
-			if (progress && !progress(static_cast<int>(i), static_cast<int>(ids.size()))) {
-				return searcher.take();
-			}
-			if (auto map = load_map(ids[i])) {
-				searcher.map(ids[i], *map);
-			}
+		if (auto map = load_map(ids[i])) {
+			searcher.map(ids[i], *map);
 		}
 	}
 

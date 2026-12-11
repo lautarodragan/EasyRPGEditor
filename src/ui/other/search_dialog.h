@@ -18,6 +18,8 @@
 #pragma once
 
 #include <QDialog>
+#include <atomic>
+#include <memory>
 #include <vector>
 #include "project_search.h"
 
@@ -29,6 +31,7 @@ class QLineEdit;
 class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
+class QThread;
 
 /**
  * Finds where switches, variables, items, common events and maps are used,
@@ -40,12 +43,14 @@ class SearchDialog : public QDialog
 
 public:
 	SearchDialog(ProjectData& project, MainWindow& main_window, QWidget *parent = nullptr);
+	~SearchDialog() override;
 
 	/** Searches the whole project for the uses of the switch, variable, etc. */
 	void findUsages(EventReferences::Kind kind, int id);
 
 protected:
 	void showEvent(QShowEvent* event) override;
+	void hideEvent(QHideEvent* event) override;
 	void keyPressEvent(QKeyEvent* event) override;
 
 private:
@@ -71,6 +76,15 @@ private:
 	/** The id typed or chosen in the target list, 0 when there is none */
 	int targetId() const;
 	void search();
+	/** A map loaded by the loader thread, nullptr when it's open in the editor */
+	void mapLoaded(int generation, int map_id, std::shared_ptr<const lcf::rpg::Map> map);
+	/** The loader thread is done, searches the rest and shows the summary */
+	void mapsDone(int generation);
+	void addResults(std::vector<ProjectSearch::Result> results);
+	void finishSearch();
+	void resizeColumns();
+	/** Stops the search and waits for the loader thread */
+	void cancelSearch();
 	void openResult(QTreeWidgetItem* item);
 	const ProjectSearch::Result* resultOf(QTreeWidgetItem* item) const;
 	/** Copies the references of the selected results, or of all */
@@ -92,5 +106,17 @@ private:
 
 	std::vector<ProjectSearch::Result> m_found;
 	bool m_searching = false;
-	bool m_stop = false;
+
+	/** Searches each map as it arrives, in the UI thread (it uses the live database) */
+	std::unique_ptr<ProjectSearch::Searcher> m_searcher;
+	ProjectSearch::Query m_query;
+	ProjectSearch::Scope m_searchScope;
+	/** Loads and parses the map files, the slow part */
+	std::unique_ptr<QThread> m_loader;
+	/** Shared with the loader thread, which may outlive a search but not the dialog */
+	std::shared_ptr<std::atomic_bool> m_stop;
+	/** Results of older searches that are still queued are dropped */
+	int m_generation = 0;
+	int m_mapsDone = 0;
+	int m_mapsTotal = 0;
 };

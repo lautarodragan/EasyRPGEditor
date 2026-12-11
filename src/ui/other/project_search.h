@@ -97,6 +97,33 @@ namespace ProjectSearch {
 	/** e.g. Switch [0033: Night], Map [0028: Castle] */
 	QString targetName(const ProjectData& project, EventReferences::Kind kind, int id);
 
+	/** The maps to search, in the order of the map tree */
+	std::vector<int> mapIds(const ProjectData& project, const Scope& scope);
+
+	class SearcherImpl;
+
+	/**
+	 * Searches piece by piece, e.g. each map as it's loaded.
+	 * Uses the names of the live database (Stringizer), so it belongs to the UI thread.
+	 */
+	class Searcher {
+	public:
+		Searcher(const ProjectData& project, const Query& query);
+		~Searcher();
+
+		void map(int map_id, const lcf::rpg::Map& map);
+		void commonEvents();
+		void troops();
+		/** Items, skills and enemies that use switches */
+		void database();
+		/** The results found since the last call */
+		std::vector<Result> take();
+
+	private:
+		std::unique_ptr<SearcherImpl> m_impl;
+	};
+
+	/** Searches everything at once, in the calling thread */
 	std::vector<Result> search(const ProjectData& project, const Query& query, const Scope& scope,
 		const MapLoader& load_map, const Progress& progress = {});
 }

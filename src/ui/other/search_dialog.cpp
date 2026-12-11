@@ -21,6 +21,7 @@
 #include "model/project.h"
 #include "model/project_data.h"
 #include "common/dbstring.h"
+#include "core.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -35,6 +36,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QThread>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -130,7 +132,7 @@ SearchDialog::SearchDialog(ProjectData& project, MainWindow& main_window, QWidge
 	});
 	connect(m_searchButton, &QPushButton::clicked, this, [this] {
 		if (m_searching) {
-			m_stop = true;
+			*m_stop = true;
 		} else {
 			search();
 		}
@@ -139,6 +141,15 @@ SearchDialog::SearchDialog(ProjectData& project, MainWindow& main_window, QWidge
 	connect(m_results, &QTreeWidget::customContextMenuRequested, this, &SearchDialog::showContextMenu);
 
 	updateInputs();
+}
+
+SearchDialog::~SearchDialog() {
+	cancelSearch();
+}
+
+void SearchDialog::hideEvent(QHideEvent* event) {
+	cancelSearch();
+	QDialog::hideEvent(event);
 }
 
 void SearchDialog::showEvent(QShowEvent* event) {
@@ -260,6 +271,7 @@ void SearchDialog::findUsages(Kind kind, int id) {
 	}
 	m_access->setCurrentIndex(0);
 	m_scope->setCurrentIndex(m_scope->findData(ScopeProject));
+	cancelSearch();
 
 	show();
 	raise();
@@ -335,54 +347,161 @@ void SearchDialog::search() {
 	}
 
 	m_results->clear();
+	m_results->setColumnHidden(2, query.type != ProjectSearch::Query::Type::Reference);
 	m_found.clear();
+	m_query = query;
+	m_searchScope = scope;
+	m_searcher = std::make_unique<ProjectSearch::Searcher>(m_project, m_query);
 	m_searching = true;
-	m_stop = false;
 	m_searchButton->setText(tr("&Stop"));
+	if (m_loader) {
+		// Already done, it posted the end of the previous search
+		m_loader->wait();
+		m_loader.reset();
+	}
+	m_stop = std::make_shared<std::atomic_bool>(false);
 
-	auto load_map = [this](int map_id) -> std::shared_ptr<const lcf::rpg::Map> {
-		// An open map may have unsaved changes
-		if (auto* scene = m_mainWindow.openedScene(map_id)) {
-			return std::shared_ptr<const lcf::rpg::Map>(&scene->map(), [](const lcf::rpg::Map*) {});
+	const std::vector<int> ids = ProjectSearch::mapIds(m_project, scope);
+	m_mapsDone = 0;
+	m_mapsTotal = static_cast<int>(ids.size());
+	if (ids.empty()) {
+		mapsDone(m_generation);
+		return;
+	}
+	m_status->setText(tr("Searching..."));
+
+	// Open maps are searched with their unsaved changes, they aren't loaded
+	std::vector<int> open_ids;
+	for (int id : ids) {
+		if (m_mainWindow.openedScene(id)) {
+			open_ids.push_back(id);
 		}
-		return m_project.project().loadMap(map_id);
-	};
-	auto progress = [this](int done, int total) {
-		m_status->setText(tr("Searching map %1 of %2...").arg(done + 1).arg(total));
-		QApplication::processEvents();
-		return !m_stop;
-	};
+	}
 
-	m_found = ProjectSearch::search(m_project, query, scope, load_map, progress);
+	m_loader.reset(QThread::create([this, ids, open_ids, stop = m_stop, generation = m_generation,
+			project = core().project()] {
+		for (int id : ids) {
+			if (*stop) {
+				break;
+			}
+			std::shared_ptr<const lcf::rpg::Map> map;
+			if (std::find(open_ids.begin(), open_ids.end(), id) == open_ids.end()) {
+				map = project->loadMap(id);
+			}
+			// Delivered in the UI thread, dropped if the dialog is gone
+			QMetaObject::invokeMethod(this, [this, generation, id, map] {
+				mapLoaded(generation, id, map);
+			}, Qt::QueuedConnection);
+		}
+		QMetaObject::invokeMethod(this, [this, generation] { mapsDone(generation); }, Qt::QueuedConnection);
+	}));
+	m_loader->start();
+}
 
+void SearchDialog::mapLoaded(int generation, int map_id, std::shared_ptr<const lcf::rpg::Map> map) {
+	if (generation != m_generation || !m_searching || *m_stop) {
+		return;
+	}
+	++m_mapsDone;
+
+	// The map may have been opened or closed since the search started
+	if (auto* scene = m_mainWindow.openedScene(map_id)) {
+		m_searcher->map(map_id, scene->map());
+	} else {
+		if (!map) {
+			map = m_project.project().loadMap(map_id);
+		}
+		if (map) {
+			m_searcher->map(map_id, *map);
+		}
+	}
+	addResults(m_searcher->take());
+	m_status->setText(tr("Searching map %1 of %2... %n result(s)", nullptr, static_cast<int>(m_found.size()))
+		.arg(m_mapsDone).arg(m_mapsTotal));
+}
+
+void SearchDialog::mapsDone(int generation) {
+	if (generation != m_generation || !m_searching) {
+		return;
+	}
+	if (!m_stop || !*m_stop) {
+		if (m_searchScope.common_events) {
+			m_searcher->commonEvents();
+		}
+		if (m_searchScope.troops) {
+			m_searcher->troops();
+		}
+		if (m_searchScope.database) {
+			m_searcher->database();
+		}
+		addResults(m_searcher->take());
+	}
+	finishSearch();
+}
+
+void SearchDialog::addResults(std::vector<ProjectSearch::Result> results) {
+	if (results.empty()) {
+		return;
+	}
+	const bool first = m_found.empty();
 	QList<QTreeWidgetItem*> items;
-	for (size_t i = 0; i < m_found.size(); ++i) {
-		const auto& r = m_found[i];
+	for (auto& r : results) {
 		auto* item = new QTreeWidgetItem({r.location, r.line > 0 ? QString::number(r.line) : QString(), r.usage, r.text});
-		item->setData(0, ResultRole, static_cast<int>(i));
+		item->setData(0, ResultRole, static_cast<int>(m_found.size()));
 		item->setToolTip(0, r.location);
 		item->setToolTip(3, r.text);
 		items << item;
+		m_found.push_back(std::move(r));
 	}
 	m_results->addTopLevelItems(items);
-	m_results->setColumnHidden(2, query.type != ProjectSearch::Query::Type::Reference);
-	m_results->resizeColumnToContents(0);
-	m_results->resizeColumnToContents(1);
-	m_results->resizeColumnToContents(2);
-	m_results->setColumnWidth(0, std::min(m_results->columnWidth(0), width() / 2));
+	if (first) {
+		resizeColumns();
+		m_results->setCurrentItem(m_results->topLevelItem(0));
+	}
+}
 
-	QString subject = query.type == ProjectSearch::Query::Type::Reference
-		? ProjectSearch::targetName(m_project, query.kind, query.id)
-		: QString("\"%1\"").arg(query.text);
-	m_status->setText((m_stop ? tr("Stopped, %n result(s) for %1", nullptr, static_cast<int>(m_found.size()))
-		: tr("%n result(s) for %1", nullptr, static_cast<int>(m_found.size()))).arg(subject)
+void SearchDialog::finishSearch() {
+	const bool stopped = m_stop && *m_stop;
+	m_searching = false;
+	m_searcher.reset();
+	m_searchButton->setText(tr("&Search"));
+	resizeColumns();
+
+	const QString subject = m_query.type == ProjectSearch::Query::Type::Reference
+		? ProjectSearch::targetName(m_project, m_query.kind, m_query.id)
+		: QString("\"%1\"").arg(m_query.text);
+	const int count = static_cast<int>(m_found.size());
+	m_status->setText((stopped ? tr("Stopped, %n result(s) for %1", nullptr, count)
+		: tr("%n result(s) for %1", nullptr, count)).arg(subject)
 		+ (m_found.empty() ? QString() : "  —  " + tr("Enter or double click opens a result, Ctrl+C copies it")));
 
-	m_searching = false;
-	m_searchButton->setText(tr("&Search"));
-	if (!m_found.empty()) {
-		m_results->setCurrentItem(m_results->topLevelItem(0));
+	// Go to the results, unless the user is doing something else meanwhile
+	auto* focus = QApplication::focusWidget();
+	if (!m_found.empty() && (focus == m_searchButton || focus == m_text || focus == m_type
+			|| focus == m_target || focus == m_target->lineEdit() || focus == m_access || focus == m_scope)) {
 		m_results->setFocus();
+	}
+}
+
+void SearchDialog::resizeColumns() {
+	for (int column = 0; column < 3; ++column) {
+		m_results->resizeColumnToContents(column);
+	}
+	m_results->setColumnWidth(0, std::min(m_results->columnWidth(0), width() / 2));
+}
+
+void SearchDialog::cancelSearch() {
+	if (m_stop) {
+		*m_stop = true;
+	}
+	if (m_loader) {
+		m_loader->wait();
+		m_loader.reset();
+	}
+	if (m_searching) {
+		// Anything still queued belongs to the old search
+		++m_generation;
+		finishSearch();
 	}
 }
 
