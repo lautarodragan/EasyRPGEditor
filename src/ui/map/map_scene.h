@@ -93,6 +93,8 @@ private slots:
 	void on_actionPasteEvent();
 
 	void on_actionDeleteEvent();
+	void on_actionCopyEventReference();
+	void on_actionCopyEventAsText();
 
 	void on_user_interaction();
 
@@ -161,6 +163,8 @@ private:
 	bool m_selecting;
 	bool m_userInteraction = false;
 	ProjectData& m_project;
+	QAction* m_copyEventReferenceAction = nullptr;
+	QAction* m_copyEventAsTextAction = nullptr;
 	lcf::rpg::Event event_clipboard;
 	bool event_clipboard_set = false;
 	QList<QGraphicsItem*> grid_lines;

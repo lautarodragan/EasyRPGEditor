@@ -23,6 +23,9 @@
 #include "ui/event/event_raw_widget.h"
 #include "ui/event/insert_command_dialog.h"
 #include "ui/common/widget_as_dialog_wrapper.h"
+#include "ui/event/event_text.h"
+#include <QClipboard>
+#include <QGuiApplication>
 #include <iostream>
 #include <QMenu>
 #include <QAction>
@@ -60,6 +63,38 @@ void EventCommandsWidget::setData(ProjectData& project, lcf::rpg::TroopPage* eve
 void EventCommandsWidget::setData(ProjectData& project, lcf::rpg::EventPage* event) {
 	m_battle = false;
 	setDataInternal(project, event);
+}
+
+void EventCommandsWidget::setContext(const QString& context) {
+	m_context = context;
+}
+
+void EventCommandsWidget::copyReference(QTreeWidgetItem* item) {
+	if (!item || isEndLine(item)) {
+		return;
+	}
+	const size_t index = item->text(1).toInt();
+	QString text = tr("line %1: %2").arg(index + 1).arg(EventText::commandSummary(*m_commands, index));
+	if (!m_context.isEmpty()) {
+		text = m_context + ", " + text;
+	} else {
+		text[0] = text[0].toUpper();
+	}
+	QGuiApplication::clipboard()->setText(text);
+}
+
+void EventCommandsWidget::copyAsText(QTreeWidgetItem* item) {
+	QString text;
+	if (item && !isEndLine(item)) {
+		const size_t index = item->text(1).toInt();
+		text = EventText::commands(*m_commands, index, EventCommandTemplates::blockEnd(*m_commands, index));
+	} else {
+		text = EventText::commands(*m_commands);
+	}
+	if (!m_context.isEmpty()) {
+		text = m_context + "\n" + text;
+	}
+	QGuiApplication::clipboard()->setText(text);
 }
 
 template<typename T>
@@ -480,6 +515,11 @@ void EventCommandsWidget::selectIndex(int index) {
 void EventCommandsWidget::keyPressEvent(QKeyEvent* event) {
 	auto* item = isEndLine(currentItem()) ? nullptr : currentItem();
 
+	if (event->key() == Qt::Key_C && event->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier)) {
+		copyReference(item);
+		return;
+	}
+
 	switch (event->key()) {
 		case Qt::Key_Insert:
 			insertCommand(item);
@@ -519,6 +559,16 @@ void EventCommandsWidget::showContextMenu(const QPoint& pos) {
 		deleteAct->setEnabled(canDelete(item));
 		connect(deleteAct, &QAction::triggered, this, [&]{ deleteEvent(item); });
 	}
+
+	menu.addSeparator();
+	if (item) {
+		auto* refAct = menu.addAction(tr("Copy Reference"));
+		refAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+		refAct->setToolTip(tr("Copies where this command is, e.g. for a bug report"));
+		connect(refAct, &QAction::triggered, this, [&]{ copyReference(item); });
+		connect(menu.addAction(tr("Copy as Text")), &QAction::triggered, this, [&]{ copyAsText(item); });
+	}
+	connect(menu.addAction(tr("Copy All as Text")), &QAction::triggered, this, [&]{ copyAsText(nullptr); });
 
 	menu.exec(mapToGlobal(pos));
 }

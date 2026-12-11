@@ -17,6 +17,7 @@
 
 #include "common_event_widget.h"
 #include "ui_common_event_widget.h"
+#include "ui/event/event_text.h"
 #include "src/common/lcf_widget_binding.h"
 
 CommonEventWidget::CommonEventWidget(ProjectData& project, QWidget *parent) :
@@ -51,6 +52,7 @@ void CommonEventWidget::setData(lcf::rpg::CommonEvent* common_event) {
 	LcfWidgetBinding::bind(ui->comboSwitch, m_current->switch_id);
 
 	ui->commands->setData(m_project, m_current);
+	ui->commands->setContext(common_event ? EventText::commonEventLocation(*m_current) : QString());
 
 	this->setEnabled(common_event != nullptr);
 	updateComboSwitchEnabled();

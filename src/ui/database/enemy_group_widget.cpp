@@ -17,6 +17,7 @@
 
 #include "enemy_group_widget.h"
 #include "ui/event/battle_page_widget.h"
+#include "ui/event/event_text.h"
 #include "ui_enemy_group_widget.h"
 #include "ui/event/event_page_widget.h"
 
@@ -39,6 +40,7 @@ void EnemyGroupWidget::setData(lcf::rpg::Troop* troop) {
 	for (auto& page : troop->pages) {
 		auto* tab = new BattlePageWidget(this);
 		tab->setEventPage(m_project, &page);
+		tab->setContext(tr("%1, page %2").arg(EventText::troopLocation(*troop)).arg(page.ID));
 		ui->tabCommands->addTab(tab, QString::number(page.ID));
 	}
 

@@ -314,3 +314,7 @@ void EventPageWidget::on_pushMovePattern_clicked()
 	MoveRouteDialog dialog(m_project, m_eventPage->move_route, this);
 	dialog.exec();
 }
+
+void EventPageWidget::setContext(const QString& context) {
+	ui->commands->setContext(context);
+}

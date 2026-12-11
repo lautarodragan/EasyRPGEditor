@@ -46,10 +46,11 @@ EventDialog::~EventDialog()
 	delete ui;
 }
 
-int EventDialog::edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& project)
+int EventDialog::edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& project, const QString& location)
 {
 	// FIXME: Use WidgetAsDialogWrapper instead of this function
 	EventDialog dlg(project, parent);
+	dlg.m_location = location;
 	dlg.setEvent(event);
 	dlg.exec();
 	if (dlg.lst_result != QDialogButtonBox::Cancel)
@@ -193,6 +194,9 @@ void EventDialog::refreshEventPageTabs() {
 	{
 		EventPageWidget *tab = new EventPageWidget(m_project, this);
 		tab->setEventPage(&(m_event.pages[i]));
+		if (!m_location.isEmpty()) {
+			tab->setContext(tr("%1, page %2").arg(m_location).arg(i + 1));
+		}
 		ui->tabEventPages->addTab(tab,QString::number(i+1));
 	}
 	ui->pushDeletePage->setEnabled(m_event.pages.size() >= 2);

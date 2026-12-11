@@ -36,6 +36,12 @@ public:
 	void setData(ProjectData& project, lcf::rpg::EventPage* event);
 
 	/**
+	 * Where the commands are, used by "Copy Reference",
+	 * e.g. Map 0028 "Castle", event 0012 "Guard" at (14, 7), page 2
+	 */
+	void setContext(const QString& context);
+
+	/**
 	 * Opens the editor of every command and accepts it without changes,
 	 * which must leave the commands as they were (see --check-editors).
 	 *
@@ -60,6 +66,11 @@ private:
 	bool isEndLine(QTreeWidgetItem* item) const;
 	void refreshList();
 	void selectIndex(int index);
+	/** Copies where the command is, e.g. for a bug report */
+	void copyReference(QTreeWidgetItem* item);
+	/** Copies the command with its block (or all when item is null) as text */
+	void copyAsText(QTreeWidgetItem* item);
+	QString m_context;
 
 	/** Result of openEditor for commands without an editor */
 	static constexpr int NoEditor = -1;

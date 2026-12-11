@@ -400,6 +400,8 @@ set(EDITOR_SOURCES
 	src/ui/event/move_route_dialog.h
 	src/ui/event/event_commands_widget.h
 	src/ui/event/event_dialog.cpp
+	src/ui/event/event_text.cpp
+	src/ui/event/event_text.h
 	src/ui/event/event_dialog.h
 	src/ui/event/event_dialog.ui
 	src/ui/event/event_page_widget.cpp

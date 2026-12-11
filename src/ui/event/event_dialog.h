@@ -35,7 +35,8 @@ public:
 	explicit EventDialog(ProjectData& project, QWidget *parent = nullptr);
 	~EventDialog();
 
-	static int edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& project);
+	/** location: where the event is, see EventCommandsWidget::setContext */
+	static int edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& project, const QString& location = {});
 
 	static bool equalEvents(const lcf::rpg::Event &e1,
 							const lcf::rpg::Event &e2);
@@ -63,6 +64,7 @@ private:
 	lcf::rpg::Event a_event;
 	int lst_result;
 	ProjectData& m_project;
+	QString m_location;
 	lcf::rpg::EventPage event_page_clipboard;
 
 	void refreshEventPageTabs();

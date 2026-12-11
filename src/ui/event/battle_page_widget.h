@@ -36,6 +36,8 @@ public:
 
 	lcf::rpg::TroopPage* eventPage() const;
 	void setEventPage(ProjectData& project, lcf::rpg::TroopPage *eventPage);
+	/** See EventCommandsWidget::setContext */
+	void setContext(const QString& context);
 
 private:
 	Ui::BattlePageWidget* ui;

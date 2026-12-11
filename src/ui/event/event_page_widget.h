@@ -44,6 +44,8 @@ public:
 
 	lcf::rpg::EventPage *eventPage() const;
 	void setEventPage(lcf::rpg::EventPage *eventPage);
+	/** See EventCommandsWidget::setContext */
+	void setContext(const QString& context);
 
 private slots:
 	void on_comboMoveType_currentIndexChanged(int index);

@@ -16,6 +16,9 @@
  */
 
 #include "map_scene.h"
+#include "ui/event/event_text.h"
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QTimer>
 #include <algorithm>
 #include <cmath>
@@ -92,6 +95,11 @@ MapScene::MapScene(ProjectData& project, int id, QGraphicsView *view, QObject *p
 	connect(actions[7],SIGNAL(triggered()),this,SLOT(on_actionDeleteEvent()));
 
 	m_eventMenu->addActions(actions);
+	m_eventMenu->addSeparator();
+	m_copyEventReferenceAction = m_eventMenu->addAction(tr("Copy Event Reference"));
+	m_copyEventAsTextAction = m_eventMenu->addAction(tr("Copy Event as Text"));
+	connect(m_copyEventReferenceAction, &QAction::triggered, this, &MapScene::on_actionCopyEventReference);
+	connect(m_copyEventAsTextAction, &QAction::triggered, this, &MapScene::on_actionCopyEventAsText);
 	m_lowerpix = new QGraphicsPixmapItem();
 	m_upperpix = new QGraphicsPixmapItem();
 	addItem(m_lowerpix);
@@ -470,7 +478,7 @@ void MapScene::on_actionNewEvent()
 	event.y = cur_y;
 	event.pages.push_back(lcf::rpg::EventPage());
 
-	int result = EventDialog::edit(m_view, event, m_project);
+	int result = EventDialog::edit(m_view, event, m_project, EventText::mapEventLocation(m_project, this->id(), event));
 	if (result != QDialogButtonBox::Cancel)
 	{
 		m_map->events.push_back(event);
@@ -485,7 +493,7 @@ void MapScene::on_actionEditEvent() {
 	for (ev = m_map->events.begin(); ev != m_map->events.end(); ++ev) {
 		if (_index(cur_x, cur_y) == _index(ev->x, ev->y)) {
 			lcf::rpg::Event backup = *ev;
-			int result = EventDialog::edit(m_view, *ev, m_project);
+			int result = EventDialog::edit(m_view, *ev, m_project, EventText::mapEventLocation(m_project, id(), *ev));
 			if (result != QDialogButtonBox::Cancel) {
 				m_undoStack->push(new UndoEvent(backup, this));
 				emit mapChanged();
@@ -537,6 +545,18 @@ void MapScene::on_actionDeleteEvent()
 		m_map->events.erase(ev);
 		redrawMap();
 		emit mapChanged();
+	}
+}
+
+void MapScene::on_actionCopyEventReference() {
+	if (auto* ev = getEventAt(cur_x, cur_y)) {
+		QGuiApplication::clipboard()->setText(EventText::mapEventLocation(m_project, id(), *ev));
+	}
+}
+
+void MapScene::on_actionCopyEventAsText() {
+	if (auto* ev = getEventAt(cur_x, cur_y)) {
+		QGuiApplication::clipboard()->setText(EventText::mapEvent(m_project, id(), *ev));
 	}
 }
 
@@ -597,6 +617,8 @@ void MapScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 			m_eventMenu->actions()[5]->setEnabled(getEventAt(cur_x, cur_y));
 			m_eventMenu->actions()[6]->setEnabled(!getEventAt(cur_x, cur_y) && event_clipboard_set);
 			m_eventMenu->actions()[7]->setEnabled(getEventAt(cur_x, cur_y));
+			m_copyEventReferenceAction->setEnabled(getEventAt(cur_x, cur_y));
+			m_copyEventAsTextAction->setEnabled(getEventAt(cur_x, cur_y));
 
 			lst_x = cur_x;
 			lst_y = cur_y;
