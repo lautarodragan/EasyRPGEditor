@@ -47,6 +47,9 @@ public:
 	/** See EventCommandsWidget::setContext */
 	void setContext(const QString& context);
 
+	/** Selects the command at index (0-based) */
+	void selectCommand(int index);
+
 private slots:
 	void on_comboMoveType_currentIndexChanged(int index);
 

@@ -65,3 +65,7 @@ void CommonEventWidget::on_comboTrigger_currentIndexChanged(int /*index*/) {
 void CommonEventWidget::updateComboSwitchEnabled() {
 	ui->groupSwitch->setEnabled(ui->comboTrigger->currentData().toInt() != lcf::rpg::CommonEvent::Trigger_call);
 }
+
+void CommonEventWidget::selectCommand(int index) {
+	ui->commands->selectIndex(index);
+}

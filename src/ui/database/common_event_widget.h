@@ -38,6 +38,9 @@ public:
 
 	void setData(lcf::rpg::CommonEvent* common_event);
 
+	/** Selects the command at index (0-based) */
+	void selectCommand(int index);
+
 private slots:
 	void on_comboTrigger_currentIndexChanged(int index);
 

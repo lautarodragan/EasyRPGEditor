@@ -52,6 +52,10 @@ public:
 	void setLayerData(Core::Layer layer, std::vector<short> data);
 	void setEventData(int id, const lcf::rpg::Event &data);
 	QMap<int, lcf::rpg::Event *> *mapEvents();
+	/** The map with the unsaved changes */
+	const lcf::rpg::Map& map() const;
+	/** Opens the event dialog, page and line (1-based) select a command when not 0 */
+	void editEvent(int event_id, int page = 0, int line = 0);
 	void editMapProperties(QTreeWidgetItem *item);
 
 signals:

@@ -18,41 +18,79 @@
 #pragma once
 
 #include <QDialog>
-#include <memory>
-#include <lcf/rpg/map.h>
 #include <vector>
+#include "project_search.h"
 
 class ProjectData;
+class MainWindow;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QTreeWidget;
+class QTreeWidgetItem;
 
-namespace Ui {
-	class SearchDialog;
-}
-
+/**
+ * Finds where switches, variables, items, common events and maps are used,
+ * events by name and commands by text. A result opens where it was found.
+ */
 class SearchDialog : public QDialog
 {
 	Q_OBJECT
 
 public:
-	explicit SearchDialog(ProjectData& project, QWidget *parent = nullptr);
-	~SearchDialog();
+	SearchDialog(ProjectData& project, MainWindow& main_window, QWidget *parent = nullptr);
 
-	void updateUI();
-	void enableCache(bool enable);
+	/** Searches the whole project for the uses of the switch, variable, etc. */
+	void findUsages(EventReferences::Kind kind, int id);
 
-private slots:
-	void on_button_search_clicked();
-
-	void on_list_result_doubleClicked(const QModelIndex &index);
+protected:
+	void showEvent(QShowEvent* event) override;
+	void keyPressEvent(QKeyEvent* event) override;
 
 private:
-	std::shared_ptr<lcf::rpg::Map> loadMap(int mapID);
+	enum Type {
+		TypeSwitch,
+		TypeVariable,
+		TypeItem,
+		TypeCommonEvent,
+		TypeMap,
+		TypeEventName,
+		TypeText
+	};
 
-	Ui::SearchDialog *ui;
-	using command_info = std::tuple<int, int, int, int, const lcf::rpg::EventCommand&>; // map id, event id, page index, line, event command
-	std::vector<command_info> objectData;
-	std::vector<std::shared_ptr<lcf::rpg::Map>> map_cache;
-	bool useCache;
-	void showResults(const std::vector<command_info>& results);
+	enum Scope {
+		ScopeProject,
+		ScopeCurrentMap,
+		ScopeCommonEvents,
+		ScopeTroops
+	};
+
+	void refreshTargets();
+	void updateInputs();
+	/** The id typed or chosen in the target list, 0 when there is none */
+	int targetId() const;
+	void search();
+	void openResult(QTreeWidgetItem* item);
+	const ProjectSearch::Result* resultOf(QTreeWidgetItem* item) const;
+	/** Copies the references of the selected results, or of all */
+	void copyReferences(bool all);
+	void showContextMenu(const QPoint& pos);
+
 	ProjectData& m_project;
-};
+	MainWindow& m_mainWindow;
 
+	QComboBox* m_type;
+	QComboBox* m_target;
+	QLineEdit* m_text;
+	QLabel* m_accessLabel;
+	QComboBox* m_access;
+	QComboBox* m_scope;
+	QPushButton* m_searchButton;
+	QTreeWidget* m_results;
+	QLabel* m_status;
+
+	std::vector<ProjectSearch::Result> m_found;
+	bool m_searching = false;
+	bool m_stop = false;
+};

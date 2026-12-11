@@ -24,6 +24,9 @@
 #include "ui/event/insert_command_dialog.h"
 #include "ui/common/widget_as_dialog_wrapper.h"
 #include "ui/event/event_text.h"
+#include "model/event_references.h"
+#include "ui/main_window.h"
+#include "ui/other/project_search.h"
 #include <QClipboard>
 #include <QGuiApplication>
 #include <iostream>
@@ -506,7 +509,7 @@ void EventCommandsWidget::selectIndex(int index) {
 	for (QTreeWidgetItemIterator it(this); *it; ++it) {
 		if ((*it)->text(1) == text) {
 			setCurrentItem(*it);
-			scrollToItem(*it);
+			scrollToItem(*it, QAbstractItemView::PositionAtCenter);
 			return;
 		}
 	}
@@ -569,6 +572,10 @@ void EventCommandsWidget::showContextMenu(const QPoint& pos) {
 		connect(menu.addAction(tr("Copy as Text")), &QAction::triggered, this, [&]{ copyAsText(item); });
 	}
 	connect(menu.addAction(tr("Copy All as Text")), &QAction::triggered, this, [&]{ copyAsText(nullptr); });
+
+	if (item) {
+		addFindUsagesMenu(menu, item);
+	}
 
 	menu.exec(mapToGlobal(pos));
 }
@@ -720,4 +727,34 @@ QStringList EventCommandsWidget::checkEditorsRoundTrip(int& opened, QStringList&
 	}
 
 	return changed;
+}
+
+void EventCommandsWidget::addFindUsagesMenu(QMenu& menu, QTreeWidgetItem* item) {
+	auto* main_window = MainWindow::instance();
+	const int index = item->text(1).toInt();
+	if (!main_window || !m_project || !m_commands || index < 0 || index >= static_cast<int>(m_commands->size())) {
+		return;
+	}
+
+	// Each switch, variable, etc. once, ranges up to 10 entries
+	std::vector<std::pair<EventReferences::Kind, int>> targets;
+	for (const auto& ref : EventReferences::ofCommand((*m_commands)[index])) {
+		for (int id = ref.first; id <= ref.last && id < ref.first + 10; ++id) {
+			const auto target = std::make_pair(ref.kind, id);
+			if (std::find(targets.begin(), targets.end(), target) == targets.end()) {
+				targets.push_back(target);
+			}
+		}
+	}
+	if (targets.empty()) {
+		return;
+	}
+
+	menu.addSeparator();
+	for (const auto& [kind, id] : targets) {
+		auto* action = menu.addAction(tr("Find Usages of %1").arg(ProjectSearch::targetName(*m_project, kind, id)));
+		connect(action, &QAction::triggered, main_window, [main_window, kind = kind, id = id] {
+			main_window->findUsages(kind, id);
+		});
+	}
 }

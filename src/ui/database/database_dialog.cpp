@@ -202,3 +202,42 @@ void DatabaseDialog::on_listNew_Character_currentRowChanged(int currentRow)
 	on_currentActorChanged(&database.actors[static_cast<size_t>(currentRow)]);
 	emit currentActorChanged(&database.actors[static_cast<size_t>(currentRow)]);
 }
+
+void DatabaseDialog::showCommonEvent(int id, int line) {
+	ui->tabOld_Pages->setCurrentWidget(pageCommonevents);
+	pageCommonevents->select(id);
+	if (line > 0) {
+		pageCommonevents->contentWidget()->selectCommand(line - 1);
+	}
+}
+
+void DatabaseDialog::showTroop(int id, int page, int line) {
+	ui->tabOld_Pages->setCurrentWidget(pageEnemyGroups);
+	pageEnemyGroups->select(id);
+	pageEnemyGroups->contentWidget()->selectPage(page, line);
+}
+
+void DatabaseDialog::showItem(int id) {
+	ui->tabOld_Pages->setCurrentWidget(pageItems);
+	pageItems->select(id);
+}
+
+void DatabaseDialog::showSkill(int id) {
+	ui->tabOld_Pages->setCurrentWidget(pageSkills);
+	pageSkills->select(id);
+}
+
+void DatabaseDialog::showEnemy(int id) {
+	ui->tabOld_Pages->setCurrentWidget(pageEnemies);
+	pageEnemies->select(id);
+}
+
+void DatabaseDialog::showSwitch(int id) {
+	ui->tabOld_Pages->setCurrentWidget(pageSwitches);
+	pageSwitches->select(id);
+}
+
+void DatabaseDialog::showVariable(int id) {
+	ui->tabOld_Pages->setCurrentWidget(pageVariables);
+	pageVariables->select(id);
+}

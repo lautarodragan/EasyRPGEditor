@@ -33,6 +33,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QAction>
 #include <QShortcut>
+#include <QMenu>
 #include <QCloseEvent>
 #include <QApplication>
 #include <QFileInfo>
@@ -114,10 +115,15 @@ static void associateFileTypes(const QStringList &fileTypes)
 
 
 
+namespace {
+	MainWindow* s_instance = nullptr;
+}
+
 MainWindow::MainWindow(QWidget *parent) :
 	QMainWindow(parent),
 	ui(new Ui::MainWindow)
 {
+	s_instance = this;
 	ui->setupUi(this);
 	refreshIcons();
 
@@ -127,6 +133,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	ui->widgetBar->layout()->addWidget(ui->toolBar);
 	ui->widgetBar2->layout()->addWidget(ui->toolBar2);
 	setupMapFilter();
+	setupMapTreeMenu();
 	//Create dialogs
 	dlg_resource = new ResourceManagerDialog(this);
 	dlg_resource->setModal(true);
@@ -162,9 +169,9 @@ MainWindow::MainWindow(QWidget *parent) :
 
 MainWindow::~MainWindow()
 {
+	s_instance = nullptr;
 	delete ui;
-	if (core().project())
-		delete searchdialog;
+	delete searchdialog;
 	delete dlg_resource;
 	delete dlg_db;
 }
@@ -196,7 +203,8 @@ void MainWindow::LoadProject(QString foldername)
 
 	core().project() = prj;
 
-	searchdialog = new SearchDialog(core().project()->projectData(), this);
+	delete searchdialog;
+	searchdialog = new SearchDialog(core().project()->projectData(), *this, this);
 
 	//m_projSett = new QSettings(core().project()->findFile(ROOT, EASY_CFG), QSettings::IniFormat, this);
 	//QString title = m_projSett->value(GAMETITLE, tr("Untitled")).toString();
@@ -493,10 +501,18 @@ void MainWindow::on_actionResourceManager_triggered()
 
 void MainWindow::on_actionDatabase_triggered()
 {
+	execDatabase({});
+}
+
+void MainWindow::execDatabase(const std::function<void(DatabaseDialog&)>& setup)
+{
 	if (dlg_db)
 		delete dlg_db;
 	dlg_db = new DatabaseDialog(core().project()->projectData(), this);
 	dlg_db->setModal(true);
+	if (setup) {
+		setup(*dlg_db);
+	}
 	dlg_db->exec();
 }
 
@@ -1365,12 +1381,81 @@ void MainWindow::on_actionMapProperties_triggered()
 
 void MainWindow::on_actionSearch_triggered()
 {
-	searchdialog->setVisible(true);
+	searchdialog->show();
+	searchdialog->raise();
+	searchdialog->activateWindow();
 }
 
-void MainWindow::updateSearchUI()
+MainWindow* MainWindow::instance()
 {
-	searchdialog->updateUI();
+	return s_instance;
+}
+
+MapScene* MainWindow::openedScene(int id) const
+{
+	QGraphicsView* view = m_views.value(id);
+	return view ? static_cast<MapScene*>(view->scene()) : nullptr;
+}
+
+void MainWindow::findUsages(EventReferences::Kind kind, int id)
+{
+	if (!core().project()) {
+		return;
+	}
+	// A dialog that is open blocks the other windows, the results go on top of it
+	SearchDialog* dialog = searchdialog;
+	if (auto* modal = QApplication::activeModalWidget()) {
+		dialog = new SearchDialog(core().project()->projectData(), *this, modal);
+		dialog->setAttribute(Qt::WA_DeleteOnClose);
+	}
+	dialog->findUsages(kind, id);
+}
+
+void MainWindow::openSearchResult(const ProjectSearch::Result& result)
+{
+	using Place = ProjectSearch::Result::Place;
+
+	if (result.place == Place::MapEvent) {
+		if (!m_treeItems.contains(result.map_id)) {
+			return;
+		}
+		openScene(result.map_id);
+		auto* scene = currentScene();
+		if (!scene || scene->id() != result.map_id) {
+			return;
+		}
+		for (const auto& event : scene->map().events) {
+			if (event.ID == result.id) {
+				selectTile(event.x, event.y);
+				scene->centerOnTile(event.x, event.y);
+				break;
+			}
+		}
+		if (result.page > 0) {
+			scene->editEvent(result.id, result.page, result.line);
+		}
+		return;
+	}
+
+	execDatabase([&result](DatabaseDialog& dialog) {
+		switch (result.place) {
+			case Place::CommonEvent:
+				dialog.showCommonEvent(result.id, result.line);
+				break;
+			case Place::Troop:
+				dialog.showTroop(result.id, result.page, result.line);
+				break;
+			default:
+				if (result.entry_type == "Item") {
+					dialog.showItem(result.id);
+				} else if (result.entry_type == "Skill") {
+					dialog.showSkill(result.id);
+				} else if (result.entry_type == "Enemy") {
+					dialog.showEnemy(result.id);
+				}
+				break;
+		}
+	});
 }
 
 void MainWindow::openScene(int mapID)
@@ -1389,14 +1474,32 @@ void MainWindow::selectTile(int x, int y)
 	}
 }
 
-void MainWindow::on_actionDebugEnableCaching_toggled(bool checked)
-{
-	searchdialog->enableCache(checked);
-}
 
 QIcon MainWindow::themeIcon(const QString& name) const {
 	QString theme = palette().color(QWidget::backgroundRole()).lightness() >= 128 ? ":/bright" : ":/dark";
 	return QIcon(theme + "/" + name);
+}
+
+void MainWindow::setupMapTreeMenu() {
+	ui->treeMap->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(ui->treeMap, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+		auto* item = ui->treeMap->itemAt(pos);
+		if (!item || !core().project()) {
+			return;
+		}
+		const int map_id = item->data(1, Qt::DisplayRole).toInt();
+		if (!core().project()->projectData().isEditableMap(map_id)) {
+			return;
+		}
+		QMenu menu(this);
+		connect(menu.addAction(tr("Open")), &QAction::triggered, this, [this, item] {
+			on_treeMap_itemDoubleClicked(item, 0);
+		});
+		connect(menu.addAction(tr("Find Teleports to This Map")), &QAction::triggered, this, [this, map_id] {
+			findUsages(EventReferences::Kind::Map, map_id);
+		});
+		menu.exec(ui->treeMap->viewport()->mapToGlobal(pos));
+	});
 }
 
 void MainWindow::setupMapFilter() {

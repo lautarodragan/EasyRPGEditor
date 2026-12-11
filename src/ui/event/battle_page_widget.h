@@ -39,6 +39,9 @@ public:
 	/** See EventCommandsWidget::setContext */
 	void setContext(const QString& context);
 
+	/** Selects the command at index (0-based) */
+	void selectCommand(int index);
+
 private:
 	Ui::BattlePageWidget* ui;
 	lcf::rpg::TroopPage*m_eventPage = nullptr;

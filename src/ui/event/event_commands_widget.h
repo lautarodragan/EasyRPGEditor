@@ -23,6 +23,7 @@
 #include <lcf/rpg/eventpage.h>
 
 class ProjectData;
+class QMenu;
 
 class EventCommandsWidget : public QTreeWidget
 {
@@ -51,6 +52,9 @@ public:
 	 */
 	QStringList checkEditorsRoundTrip(int& opened, QStringList& notes);
 
+	/** Selects the command at index (0-based) and scrolls to it */
+	void selectIndex(int index);
+
 private:
 	template<typename T>
 	void setDataInternal(ProjectData& project, T* event);
@@ -65,11 +69,12 @@ private:
 	/** The empty line at the end of the list, it's not a command */
 	bool isEndLine(QTreeWidgetItem* item) const;
 	void refreshList();
-	void selectIndex(int index);
 	/** Copies where the command is, e.g. for a bug report */
 	void copyReference(QTreeWidgetItem* item);
 	/** Copies the command with its block (or all when item is null) as text */
 	void copyAsText(QTreeWidgetItem* item);
+	/** "Find Usages of ..." for the switches, variables, etc. of the command */
+	void addFindUsagesMenu(QMenu& menu, QTreeWidgetItem* item);
 	QString m_context;
 
 	/** Result of openEditor for commands without an editor */

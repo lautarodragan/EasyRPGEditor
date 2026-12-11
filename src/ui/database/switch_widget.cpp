@@ -18,6 +18,9 @@
 #include "switch_widget.h"
 #include "ui_switch_widget.h"
 #include "src/common/lcf_widget_binding.h"
+#include "model/event_references.h"
+#include "ui/main_window.h"
+#include <QPushButton>
 
 SwitchWidget::SwitchWidget(ProjectData& project, QWidget *parent) :
 	QWidget(parent),
@@ -26,6 +29,16 @@ SwitchWidget::SwitchWidget(ProjectData& project, QWidget *parent) :
 	ui->setupUi(this);
 
 	LcfWidgetBinding::connect(this, ui->lineName);
+
+	auto* find = new QPushButton(tr("Find Usages"), this);
+	find->setToolTip(tr("Shows the events that use it"));
+	find->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+	ui->formLayout->addRow(QString(), find);
+	connect(find, &QPushButton::clicked, this, [this] {
+		if (auto* main_window = MainWindow::instance(); main_window && m_current && m_current != &m_dummy) {
+			main_window->findUsages(EventReferences::Kind::Switch, m_current->ID);
+		}
+	});
 }
 
 SwitchWidget::~SwitchWidget()

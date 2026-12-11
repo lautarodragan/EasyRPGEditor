@@ -63,6 +63,16 @@ public:
 		return m_projectDataCopy;
 	}
 
+	/** Shows the common event, with the command at line (1-based) selected when not 0 */
+	void showCommonEvent(int id, int line);
+	/** Shows the troop page (1-based), with the command at line (1-based) selected when not 0 */
+	void showTroop(int id, int page, int line);
+	void showItem(int id);
+	void showSkill(int id);
+	void showEnemy(int id);
+	void showSwitch(int id);
+	void showVariable(int id);
+
 signals:
 	void currentActorChanged(lcf::rpg::Actor *actor);
 

@@ -318,3 +318,7 @@ void EventPageWidget::on_pushMovePattern_clicked()
 void EventPageWidget::setContext(const QString& context) {
 	ui->commands->setContext(context);
 }
+
+void EventPageWidget::selectCommand(int index) {
+	ui->commands->selectIndex(index);
+}

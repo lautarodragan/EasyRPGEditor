@@ -77,6 +77,12 @@ public:
 	}
 	void setModel(QAbstractItemModel* model);
 
+	/** Selects the entry with the id */
+	void select(int id) {
+		ui->list->setCurrentIndex(ui->list->model()->index(id - 1, 0));
+		ui->list->scrollTo(ui->list->currentIndex());
+	}
+
 private:
 	ProjectData& m_project;
 

@@ -46,3 +46,13 @@ void EnemyGroupWidget::setData(lcf::rpg::Troop* troop) {
 
 	this->setEnabled(m_current != nullptr);
 }
+
+void EnemyGroupWidget::selectPage(int page, int line) {
+	if (page < 1 || page > ui->tabCommands->count()) {
+		return;
+	}
+	ui->tabCommands->setCurrentIndex(page - 1);
+	if (line > 0) {
+		static_cast<BattlePageWidget*>(ui->tabCommands->widget(page - 1))->selectCommand(line - 1);
+	}
+}

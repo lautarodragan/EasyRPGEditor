@@ -80,6 +80,8 @@ set(EDITOR_SOURCES
 	src/model/commonevent.h
 	src/model/enemy.cpp
 	src/model/enemy.h
+	src/model/event_references.cpp
+	src/model/event_references.h
 	src/model/event_command_list.cpp
 	src/model/event_command_list.h
 	src/model/event_command_templates.cpp
@@ -442,9 +444,10 @@ set(EDITOR_SOURCES
 	src/ui/other/run_game_dialog.cpp
 	src/ui/other/run_game_dialog.h
 	src/ui/other/run_game_dialog.ui
+	src/ui/other/project_search.cpp
+	src/ui/other/project_search.h
 	src/ui/other/search_dialog.cpp
 	src/ui/other/search_dialog.h
-	src/ui/other/search_dialog.ui
 	src/ui/picker/picker_audio_widget.cpp
 	src/ui/picker/picker_audio_widget.h
 	src/ui/picker/picker_audio_widget.ui

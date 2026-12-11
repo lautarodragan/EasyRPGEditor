@@ -38,6 +38,9 @@ public:
 
 	void setData(lcf::rpg::Troop* troop);
 
+	/** Shows the page (1-based) and selects the command at line (1-based) when not 0 */
+	void selectPage(int page, int line);
+
 private:
 	Ui::EnemyGroupWidget *ui;
 	ProjectData& m_project;

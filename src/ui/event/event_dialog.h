@@ -35,8 +35,12 @@ public:
 	explicit EventDialog(ProjectData& project, QWidget *parent = nullptr);
 	~EventDialog();
 
-	/** location: where the event is, see EventCommandsWidget::setContext */
-	static int edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& project, const QString& location = {});
+	/**
+	 * location: where the event is, see EventCommandsWidget::setContext
+	 * page, line: 1-based, the command to select when not 0
+	 */
+	static int edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& project, const QString& location = {},
+		int page = 0, int line = 0);
 
 	static bool equalEvents(const lcf::rpg::Event &e1,
 							const lcf::rpg::Event &e2);

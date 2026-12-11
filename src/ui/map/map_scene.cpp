@@ -489,18 +489,32 @@ void MapScene::on_actionNewEvent()
 }
 
 void MapScene::on_actionEditEvent() {
-	std::vector<lcf::rpg::Event>::iterator ev;
-	for (ev = m_map->events.begin(); ev != m_map->events.end(); ++ev) {
-		if (_index(cur_x, cur_y) == _index(ev->x, ev->y)) {
-			lcf::rpg::Event backup = *ev;
-			int result = EventDialog::edit(m_view, *ev, m_project, EventText::mapEventLocation(m_project, id(), *ev));
-			if (result != QDialogButtonBox::Cancel) {
-				m_undoStack->push(new UndoEvent(backup, this));
-				emit mapChanged();
-			}
-			redrawMap();
+	for (const auto& ev : m_map->events) {
+		if (_index(cur_x, cur_y) == _index(ev.x, ev.y)) {
+			editEvent(ev.ID);
 			return;
 		}
+	}
+}
+
+const lcf::rpg::Map& MapScene::map() const {
+	return *m_map;
+}
+
+void MapScene::editEvent(int event_id, int page, int line) {
+	for (auto& ev : m_map->events) {
+		if (ev.ID != event_id) {
+			continue;
+		}
+		lcf::rpg::Event backup = ev;
+		int result = EventDialog::edit(m_view, ev, m_project, EventText::mapEventLocation(m_project, id(), ev),
+			page, line);
+		if (result != QDialogButtonBox::Cancel) {
+			m_undoStack->push(new UndoEvent(backup, this));
+			emit mapChanged();
+		}
+		redrawMap();
+		return;
 	}
 }
 

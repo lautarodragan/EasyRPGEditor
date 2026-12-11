@@ -24,6 +24,7 @@
 #include <QPointer>
 #include <QSettings>
 #include <QTreeWidgetItem>
+#include <functional>
 #include "ui/other/resource_manager_dialog.h"
 #include "ui/database/database_dialog.h"
 #include "ui/other/search_dialog.h"
@@ -49,6 +50,15 @@ public:
 	MapScene *currentScene();
 	void openScene(int mapID);
 	void selectTile(int x, int y);
+
+	/** The main window, for the dialogs that search or open maps */
+	static MainWindow* instance();
+	/** The scene of the map when it's open, else nullptr */
+	MapScene* openedScene(int id) const;
+	/** Shows where the switch, variable, item, common event or map is used */
+	void findUsages(EventReferences::Kind kind, int id);
+	/** Opens the map event, common event, troop or database entry of the result */
+	void openSearchResult(const ProjectSearch::Result& result);
 
 private slots:
 	void update_actions();
@@ -111,7 +121,6 @@ private slots:
 
 	void updateToolActions();
 
-	void updateSearchUI();
 
 	void on_actionPlayTest_triggered();
 
@@ -139,7 +148,6 @@ private slots:
 
 	void on_actionSearch_triggered();
 
-	void on_actionDebugEnableCaching_toggled(bool checked);
 
 	void on_actionAbout_triggered();
 
@@ -150,6 +158,8 @@ private:
 	QIcon themeIcon(const QString& name) const;
 	void updateTreeIcon(QTreeWidgetItem* item);
 	void setupMapFilter();
+	/** "Find Teleports to This Map" */
+	void setupMapTreeMenu();
 	void filterMapTree(const QString& text);
 	bool filterMapTreeItem(QTreeWidgetItem* item, const QString& text);
 	void openFirstFilteredMap();
@@ -158,6 +168,8 @@ private:
 	void closeEvent(QCloseEvent *event);
 	bool saveAll();
 	bool removeDir(const QString & dirName, const QString &root);
+	/** Opens the database dialog, setup shows an entry */
+	void execDatabase(const std::function<void(DatabaseDialog&)>& setup);
 	QGraphicsView *getView(int id);
 	MapScene *getScene(int id);
 	QGraphicsView *getTabView(int index);
@@ -176,7 +188,7 @@ private:
 	QPointer<QDialog> m_jukebox;
 	QString m_copiedMap;
 	int copiedMapId;
-	SearchDialog *searchdialog;
+	SearchDialog *searchdialog = nullptr;
 	QLineEdit* m_mapFilter = nullptr;
 	/** Expanded state of the map tree before filtering, restored afterwards */
 	QHash<QTreeWidgetItem*, bool> m_mapTreeExpanded;

@@ -16,309 +16,425 @@
  */
 
 #include "search_dialog.h"
-#include "ui_search_dialog.h"
 #include "ui/main_window.h"
-#include "core.h"
+#include "ui/map/map_scene.h"
+#include "model/project.h"
+#include "model/project_data.h"
 #include "common/dbstring.h"
-#include "stringizer.h"
 
-#include <lcf/lmu/reader.h>
-#include <functional>
-#include <vector>
-#include <tuple>
-#include <QMessageBox>
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
 #include <QCompleter>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <map>
 
-SearchDialog::SearchDialog(ProjectData& project, QWidget *parent) :
-	QDialog(parent),
-	ui(new Ui::SearchDialog), m_project(project)
-{
-	ui->setupUi(this);
+using EventReferences::Access;
+using EventReferences::Kind;
 
-	ui->list_result->setColumnCount(5);
-	ui->list_result->setRowCount(0);
-	ui->list_result->setSelectionBehavior(QAbstractItemView::SelectRows);
-	ui->list_result->setEditTriggers(QAbstractItemView::NoEditTriggers);
+namespace {
+	constexpr int ResultRole = Qt::UserRole;
 
-
-	for (auto *box : {ui->combo_variable, ui->combo_switch, ui->combo_item, ui->combo_eventname})
-	{
-		box->completer()->setFilterMode(Qt::MatchContains);
-		box->completer()->setCompletionMode(QCompleter::PopupCompletion);
+	QString entryText(int id, const QString& name) {
+		return QString("%1: %2").arg(QString::number(id).rightJustified(4, '0'), name);
 	}
-
-	enableCache(false);
 }
 
-SearchDialog::~SearchDialog()
+SearchDialog::SearchDialog(ProjectData& project, MainWindow& main_window, QWidget *parent) :
+	QDialog(parent), m_project(project), m_mainWindow(main_window)
 {
-	delete ui;
+	setWindowTitle(tr("Search"));
+	resize(900, 560);
+
+	m_type = new QComboBox(this);
+	m_type->addItem(tr("Switch"), TypeSwitch);
+	m_type->addItem(tr("Variable"), TypeVariable);
+	m_type->addItem(tr("Item"), TypeItem);
+	m_type->addItem(tr("Common event (calls)"), TypeCommonEvent);
+	m_type->addItem(tr("Map (teleports)"), TypeMap);
+	m_type->addItem(tr("Event name"), TypeEventName);
+	m_type->addItem(tr("Text in commands"), TypeText);
+
+	m_target = new QComboBox(this);
+	m_target->setEditable(true);
+	m_target->setInsertPolicy(QComboBox::NoInsert);
+	m_target->setMinimumContentsLength(30);
+	m_target->completer()->setFilterMode(Qt::MatchContains);
+	m_target->completer()->setCompletionMode(QCompleter::PopupCompletion);
+	m_target->completer()->setCaseSensitivity(Qt::CaseInsensitive);
+
+	m_text = new QLineEdit(this);
+	m_text->setPlaceholderText(tr("Text, e.g. a word of a message"));
+	m_text->setClearButtonEnabled(true);
+
+	m_access = new QComboBox(this);
+	m_access->addItem(tr("Any"), -1);
+	m_access->addItem(tr("Read (conditions, operands)"), static_cast<int>(Access::Read));
+	m_access->addItem(tr("Write (changes it)"), static_cast<int>(Access::Write));
+
+	m_scope = new QComboBox(this);
+	m_scope->addItem(tr("Whole project"), ScopeProject);
+	m_scope->addItem(tr("Current map"), ScopeCurrentMap);
+	m_scope->addItem(tr("Common events"), ScopeCommonEvents);
+	m_scope->addItem(tr("Troops"), ScopeTroops);
+
+	m_searchButton = new QPushButton(tr("&Search"), this);
+	m_searchButton->setDefault(true);
+
+	auto* targetLayout = new QHBoxLayout;
+	targetLayout->addWidget(m_target, 1);
+	targetLayout->addWidget(m_text, 1);
+
+	auto* form = new QFormLayout;
+	form->addRow(tr("Search for:"), m_type);
+	form->addRow(tr("Find:"), targetLayout);
+	m_accessLabel = new QLabel(tr("Use:"), this);
+	form->addRow(m_accessLabel, m_access);
+	form->addRow(tr("Scope:"), m_scope);
+
+	auto* top = new QHBoxLayout;
+	top->addLayout(form, 1);
+	top->addWidget(m_searchButton, 0, Qt::AlignBottom);
+
+	m_results = new QTreeWidget(this);
+	m_results->setRootIsDecorated(false);
+	m_results->setUniformRowHeights(true);
+	m_results->setAlternatingRowColors(true);
+	m_results->setSelectionMode(QAbstractItemView::ExtendedSelection);
+	m_results->setContextMenuPolicy(Qt::CustomContextMenu);
+	m_results->setHeaderLabels({tr("Where"), tr("Line"), tr("Use"), tr("Command")});
+	m_results->header()->setStretchLastSection(true);
+
+	m_status = new QLabel(this);
+	m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+	auto* layout = new QVBoxLayout(this);
+	layout->addLayout(top);
+	layout->addWidget(m_results, 1);
+	layout->addWidget(m_status);
+
+	connect(m_type, &QComboBox::currentIndexChanged, this, [this] {
+		refreshTargets();
+		updateInputs();
+	});
+	connect(m_searchButton, &QPushButton::clicked, this, [this] {
+		if (m_searching) {
+			m_stop = true;
+		} else {
+			search();
+		}
+	});
+	connect(m_results, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) { openResult(item); });
+	connect(m_results, &QTreeWidget::customContextMenuRequested, this, &SearchDialog::showContextMenu);
+
+	updateInputs();
 }
 
-void SearchDialog::updateUI()
-{
-	const auto& database = m_project.database();
-	
-	const QString format("%1: %2");
-
-	for (auto &v : database.variables)
-		ui->combo_variable->addItem(format.arg(QString::number(v.ID), ToQString(v.name)), v.ID);
-	for (auto &s : database.switches)
-		ui->combo_switch->addItem(format.arg(QString::number(s.ID), ToQString(s.name)), s.ID);
-	for (auto &i : database.items)
-		ui->combo_item->addItem(format.arg(QString::number(i.ID), ToQString(i.name)), i.ID);
-	for (auto &e : database.commonevents)
-		ui->combo_eventname->addItem(format.arg(QString::number(e.ID), ToQString(e.name)), e.ID);
+void SearchDialog::showEvent(QShowEvent* event) {
+	// The names may have changed in the database
+	refreshTargets();
+	QDialog::showEvent(event);
 }
 
-void SearchDialog::enableCache(bool enable)
-{
-	useCache = enable;
-
-	if (enable)
-		map_cache = std::vector<std::shared_ptr<lcf::rpg::Map>>(m_project.treeMap().maps.size());
-	else
-		map_cache.clear();
-
+void SearchDialog::keyPressEvent(QKeyEvent* event) {
+	if (event->matches(QKeySequence::Copy) && m_results->hasFocus()) {
+		copyReferences(false);
+		return;
+	}
+	if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+		// Enter opens a result or searches, it never closes the dialog
+		if (m_results->hasFocus()) {
+			openResult(m_results->currentItem());
+		} else if (!m_searching) {
+			search();
+		}
+		return;
+	}
+	QDialog::keyPressEvent(event);
 }
 
-void SearchDialog::on_button_search_clicked()
-{
-	objectData.clear();
-	ui->list_result->clear();
-	ui->list_result->setRowCount(0);
-	QStringList sl;
-	sl << tr("Map") << tr("Event") << tr("Event Page") << tr("Sourceline") << tr("Action");
-	ui->list_result->setHorizontalHeaderLabels(sl);
+void SearchDialog::refreshTargets() {
+	const int type = m_type->currentData().toInt();
+	const int previous = targetId();
 
-	std::function<bool(const lcf::rpg::EventCommand&)> search_predicate;
-	auto map_searcher = [&search_predicate](int mapID, const lcf::rpg::Map& map) {
-		std::vector<command_info> res;
-		for (auto& e : map.events)
-			for (auto& p : e.pages)
-				for (size_t line = 0; line < p.event_commands.size(); line++)
-				{
-					auto& com = p.event_commands[line];
-					if (search_predicate(com))
-						res.emplace_back(mapID, e.ID, p.ID, line+1, com);
+	m_target->clear();
+	const auto& db = m_project.database();
+	auto fill = [this](const auto& list) {
+		for (const auto& entry : list) {
+			m_target->addItem(entryText(entry.ID, ToQString(entry.name)), entry.ID);
+		}
+	};
+
+	switch (type) {
+		case TypeSwitch:
+			fill(db.switches);
+			break;
+		case TypeVariable:
+			fill(db.variables);
+			break;
+		case TypeItem:
+			fill(db.items);
+			break;
+		case TypeCommonEvent:
+			fill(db.commonevents);
+			break;
+		case TypeMap: {
+			std::vector<std::pair<int, QString>> maps;
+			for (const auto& info : m_project.treeMap().maps) {
+				if (info.ID > 0 && info.type == lcf::rpg::TreeMap::MapType_map) {
+					maps.emplace_back(info.ID, ToQString(info.name));
 				}
+			}
+			std::sort(maps.begin(), maps.end());
+			for (const auto& [id, name] : maps) {
+				m_target->addItem(entryText(id, name), id);
+			}
+			break;
+		}
+		default:
+			break;
+	}
 
-		return res;
+	const int index = m_target->findData(previous);
+	m_target->setCurrentIndex(index >= 0 ? index : 0);
+}
+
+void SearchDialog::updateInputs() {
+	const int type = m_type->currentData().toInt();
+	const bool by_text = type == TypeEventName || type == TypeText;
+	m_target->setVisible(!by_text);
+	m_text->setVisible(by_text);
+
+	const bool has_access = type == TypeSwitch || type == TypeVariable || type == TypeItem;
+	m_accessLabel->setVisible(has_access);
+	m_access->setVisible(has_access);
+}
+
+int SearchDialog::targetId() const {
+	const QString text = m_target->currentText().trimmed();
+	const int index = m_target->findText(text);
+	if (index >= 0) {
+		return m_target->itemData(index).toInt();
+	}
+	// A typed id, e.g. "33" or "0033: Name"
+	const auto match = QRegularExpression("^(\\d+)").match(text);
+	if (match.hasMatch()) {
+		return match.captured(1).toInt();
+	}
+	// A typed name, or part of it
+	if (!text.isEmpty()) {
+		const int found = m_target->findText(text, Qt::MatchContains);
+		if (found >= 0) {
+			return m_target->itemData(found).toInt();
+		}
+	}
+	return 0;
+}
+
+void SearchDialog::findUsages(Kind kind, int id) {
+	static const std::map<Kind, Type> types = {
+		{Kind::Switch, TypeSwitch},
+		{Kind::Variable, TypeVariable},
+		{Kind::Item, TypeItem},
+		{Kind::CommonEvent, TypeCommonEvent},
+		{Kind::Map, TypeMap},
 	};
-	auto common_searcher = [&search_predicate](const std::vector<lcf::rpg::CommonEvent> events) {
-		std::vector<command_info> res;
-		for (auto& e : events)
-			for (size_t line = 0; line < e.event_commands.size(); line++)
-			{
-				auto& com = e.event_commands[line];
-				if (search_predicate(com))
-					res.emplace_back(0, e.ID, 0, line+1, com);
-			}
-
-		return res;
-	};
-
-	using Cmd = lcf::rpg::EventCommand::Code;
-
-	if (ui->radio_variable->isChecked())
-	{
-		int varID = ui->combo_variable->currentData().toInt();
-
-		search_predicate = [varID](const lcf::rpg::EventCommand& com)
-		{
-			switch (static_cast<Cmd>(com.code))
-			{
-				case Cmd::InputNumber:
-					return com.parameters[1] == varID;
-				case Cmd::ControlSwitches:
-					return com.parameters[0] == 2 && com.parameters[1] == varID;
-				case Cmd::ControlVars:
-					return (com.parameters[4] == 1 && com.parameters[5] == varID) ||
-						(com.parameters[4] == 2 && com.parameters[5] == varID) ||
-						com.parameters[1] == varID || com.parameters[2] == varID;
-				case Cmd::ChangeItems:
-				case Cmd::ChangePartyMembers:
-					return com.parameters[1] == 1 && com.parameters[2] == varID;
-				case Cmd::EnemyEncounter:
-					return com.parameters[0] == 1 && com.parameters[2] == varID;
-				case Cmd::ChangeSkills:
-				case Cmd::ChangeEquipment:
-				case Cmd::ChangeHP:
-				case Cmd::ChangeSP:
-					return com.parameters[3] == 1 && com.parameters[4] == varID;
-				case Cmd::SimulatedAttack:
-					return com.parameters[6] != 0 && com.parameters[7] == varID;
-				case Cmd::MemorizeLocation:
-				case Cmd::RecallToLocation:
-					return com.parameters[0] == varID || com.parameters[1] == varID ||
-						com.parameters[2] == varID;
-				case Cmd::SetVehicleLocation:
-					return (com.parameters[1] == 1 && com.parameters[2] == varID) ||
-						(com.parameters[1] == 1 && com.parameters[3] == varID) ||
-						(com.parameters[1] == 1 && com.parameters[4] == varID);
-				case Cmd::ChangeEventLocation:
-				case Cmd::ShowPicture:
-				case Cmd::MovePicture:
-					return (com.parameters[1] == 1 && com.parameters[2] == varID) ||
-						(com.parameters[1] == 1 && com.parameters[3] == varID);
-				case Cmd::StoreTerrainID:
-				case Cmd::StoreEventID:
-					return (com.parameters[1] == 1 && com.parameters[2] == varID) ||
-						(com.parameters[1] == 1 && com.parameters[3] == varID) ||
-						(com.parameters[1] == 1 && com.parameters[4] == varID);
-				case Cmd::KeyInputProc:
-					return com.parameters[0] == varID ||
-						(com.parameters.size() > 6 && com.parameters[7] == varID);
-				case Cmd::ConditionalBranch:
-					return com.parameters[0] == 1 &&
-						(com.parameters[1] == varID || (com.parameters[2] != 0 && com.parameters[3] == varID));
-				case Cmd::CallEvent:
-					return com.parameters[0] == 2 && (com.parameters[1] == varID || com.parameters[2] == varID);
-				case Cmd::PlayMovie:
-					return (com.parameters[0] == 1 && com.parameters[1] == varID) ||
-						(com.parameters[0] == 1 && com.parameters[2] == varID);
-				default:
-					return false;
-			}
-		};
+	m_type->setCurrentIndex(m_type->findData(types.at(kind)));
+	refreshTargets();
+	const int index = m_target->findData(id);
+	if (index >= 0) {
+		m_target->setCurrentIndex(index);
+	} else {
+		m_target->setEditText(QString::number(id));
 	}
-	else if (ui->radio_switch->isChecked())
-	{
-		int switchID = ui->combo_switch->currentData().toInt();
+	m_access->setCurrentIndex(0);
+	m_scope->setCurrentIndex(m_scope->findData(ScopeProject));
 
-		search_predicate = [switchID](const lcf::rpg::EventCommand& com)
-		{
-			switch (static_cast<Cmd>(com.code))
-			{
-				case Cmd::ControlSwitches:
-					return (com.parameters[0] != 2 && com.parameters[1] == switchID) ||
-						(com.parameters[0] == 1 && com.parameters[2] == switchID);
-				case Cmd::ConditionalBranch:
-					return com.parameters[0] == 0 && com.parameters[1] == switchID;
-				default:
-					return false;
-			}
-		};
-	}
-	else if (ui->radio_item->isChecked())
-	{
-		int itemID = ui->combo_item->currentData().toInt();
+	show();
+	raise();
+	activateWindow();
+	search();
+}
 
-		search_predicate = [itemID](const lcf::rpg::EventCommand& com)
-		{
-			switch (static_cast<Cmd>(com.code))
-			{
-				case Cmd::ChangeItems:
-					return com.parameters[2] == itemID;
-				case Cmd::ControlVars:
-					return com.parameters[4] == 4 && com.parameters[5] == itemID;
-				case Cmd::ChangeEquipment:
-					return com.parameters[3] == 0 && com.parameters[4] == itemID;
-				case Cmd::ConditionalBranch:
-					return com.parameters[0] == 4 && com.parameters[1] == itemID;
-				default:
-					return false;
-			}
-		};
-	}
-	else //if (ui->radio_eventname->isChecked())
-	{
-		//TODO implement me
-	}
-
-	if (!search_predicate)
-	{
-		QMessageBox::warning(this, "", tr("This search parameter isn't supported yet."));
+void SearchDialog::search() {
+	if (m_searching) {
 		return;
 	}
 
-	if (ui->scope_current->isChecked())
-	{
-		const auto mapID = static_cast<MainWindow*>(parent())->currentScene()->id();
-		auto map = loadMap(mapID);
-
-		auto res = map_searcher(mapID, *map);
-		showResults(res);
+	const int type = m_type->currentData().toInt();
+	ProjectSearch::Query query;
+	switch (type) {
+		case TypeEventName:
+		case TypeText:
+			query.type = type == TypeText ? ProjectSearch::Query::Type::Text : ProjectSearch::Query::Type::EventName;
+			query.text = m_text->text().trimmed();
+			if (query.text.isEmpty()) {
+				m_status->setText(tr("Type the text to search for."));
+				return;
+			}
+			break;
+		default:
+			query.type = ProjectSearch::Query::Type::Reference;
+			query.kind = type == TypeSwitch ? Kind::Switch
+				: type == TypeVariable ? Kind::Variable
+				: type == TypeItem ? Kind::Item
+				: type == TypeCommonEvent ? Kind::CommonEvent
+				: Kind::Map;
+			query.id = targetId();
+			if (query.id <= 0) {
+				m_status->setText(tr("Choose what to search for."));
+				return;
+			}
+			// Show what a typed name or id was taken for
+			if (const int index = m_target->findData(query.id); index >= 0) {
+				m_target->setCurrentIndex(index);
+			}
+			if (m_access->isVisible() && m_access->currentData().toInt() >= 0) {
+				query.access = static_cast<Access>(m_access->currentData().toInt());
+			}
+			break;
 	}
-	else if (ui->scope_events->isChecked())
-	{
-		showResults(common_searcher(m_project.project().database().commonevents));
-	}
-	else // if (ui->scope_project->isChecked())
-	{
-		for (auto &map : m_project.treeMap().maps)
-		{
-			ui->label_status->setText(QString(tr("Parsing Map %1 / %2")).arg(QString::number(map.ID + 1), QString::number(m_project.treeMap().maps.size())));
-			QApplication::processEvents(); //FIXME: can this be done better?!
 
-			auto mapp = loadMap(map.ID);
-
-			if (!mapp) continue;
-
-			auto res = map_searcher(map.ID, *mapp);
-			showResults(res);
+	ProjectSearch::Scope scope;
+	switch (m_scope->currentData().toInt()) {
+		case ScopeCurrentMap: {
+			auto* scene = m_mainWindow.currentScene();
+			if (!scene) {
+				m_status->setText(tr("There is no open map."));
+				return;
+			}
+			scope.map_id = scene->id();
+			scope.common_events = false;
+			scope.troops = false;
+			scope.database = false;
+			break;
 		}
+		case ScopeCommonEvents:
+			scope.maps = false;
+			scope.troops = false;
+			scope.database = false;
+			break;
+		case ScopeTroops:
+			scope.maps = false;
+			scope.common_events = false;
+			scope.database = false;
+			break;
+		default:
+			break;
 	}
-	ui->list_result->resizeColumnsToContents();
+
+	m_results->clear();
+	m_found.clear();
+	m_searching = true;
+	m_stop = false;
+	m_searchButton->setText(tr("&Stop"));
+
+	auto load_map = [this](int map_id) -> std::shared_ptr<const lcf::rpg::Map> {
+		// An open map may have unsaved changes
+		if (auto* scene = m_mainWindow.openedScene(map_id)) {
+			return std::shared_ptr<const lcf::rpg::Map>(&scene->map(), [](const lcf::rpg::Map*) {});
+		}
+		return m_project.project().loadMap(map_id);
+	};
+	auto progress = [this](int done, int total) {
+		m_status->setText(tr("Searching map %1 of %2...").arg(done + 1).arg(total));
+		QApplication::processEvents();
+		return !m_stop;
+	};
+
+	m_found = ProjectSearch::search(m_project, query, scope, load_map, progress);
+
+	QList<QTreeWidgetItem*> items;
+	for (size_t i = 0; i < m_found.size(); ++i) {
+		const auto& r = m_found[i];
+		auto* item = new QTreeWidgetItem({r.location, r.line > 0 ? QString::number(r.line) : QString(), r.usage, r.text});
+		item->setData(0, ResultRole, static_cast<int>(i));
+		item->setToolTip(0, r.location);
+		item->setToolTip(3, r.text);
+		items << item;
+	}
+	m_results->addTopLevelItems(items);
+	m_results->setColumnHidden(2, query.type != ProjectSearch::Query::Type::Reference);
+	m_results->resizeColumnToContents(0);
+	m_results->resizeColumnToContents(1);
+	m_results->resizeColumnToContents(2);
+	m_results->setColumnWidth(0, std::min(m_results->columnWidth(0), width() / 2));
+
+	QString subject = query.type == ProjectSearch::Query::Type::Reference
+		? ProjectSearch::targetName(m_project, query.kind, query.id)
+		: QString("\"%1\"").arg(query.text);
+	m_status->setText((m_stop ? tr("Stopped, %n result(s) for %1", nullptr, static_cast<int>(m_found.size()))
+		: tr("%n result(s) for %1", nullptr, static_cast<int>(m_found.size()))).arg(subject)
+		+ (m_found.empty() ? QString() : "  —  " + tr("Enter or double click opens a result, Ctrl+C copies it")));
+
+	m_searching = false;
+	m_searchButton->setText(tr("&Search"));
+	if (!m_found.empty()) {
+		m_results->setCurrentItem(m_results->topLevelItem(0));
+		m_results->setFocus();
+	}
 }
 
-void SearchDialog::on_list_result_doubleClicked(const QModelIndex &index)
-{
-	auto *par = static_cast<MainWindow*>(parent());
-	par->openScene(std::get<0>(objectData[static_cast<size_t>(index.row())]));
-	auto *event = (*par->currentScene()->mapEvents())[std::get<1>(objectData[static_cast<size_t>(index.row())])];
-	par->selectTile(event->x, event->y);
-	par->currentScene()->centerOnTile(event->x, event->y);
-}
-
-std::shared_ptr<lcf::rpg::Map> SearchDialog::loadMap(int mapID)
-{
-	if (!(useCache && map_cache[static_cast<size_t>(mapID)]))
-	{
-		const std::shared_ptr<lcf::rpg::Map> res_map{m_project.project().loadMap(mapID)};
-
-		if (useCache)
-			map_cache[static_cast<size_t>(mapID)] = res_map;
-
-		return res_map;
+const ProjectSearch::Result* SearchDialog::resultOf(QTreeWidgetItem* item) const {
+	if (!item) {
+		return nullptr;
 	}
-
-	return map_cache[static_cast<size_t>(mapID)];
+	const auto index = static_cast<size_t>(item->data(0, ResultRole).toInt());
+	return index < m_found.size() ? &m_found[index] : nullptr;
 }
 
-void SearchDialog::showResults(const std::vector<command_info>& results) {
-	for (auto &r : results)
-	{
-		int mapID, eventID, eventPage,	sourceLine;
-		const lcf::rpg::EventCommand& command = std::get<4>(r);
-		std::tie(mapID, eventID, eventPage, sourceLine, std::ignore) = r;
+void SearchDialog::openResult(QTreeWidgetItem* item) {
+	const auto* result = resultOf(item);
+	if (!result) {
+		return;
+	}
+	// Opened from a dialog, e.g. the database, everything else waits for it
+	if (auto* modal = QApplication::activeModalWidget(); modal && modal != this) {
+		m_status->setText(tr("Close \"%1\" to open the result.").arg(modal->windowTitle()));
+		return;
+	}
+	m_mainWindow.openSearchResult(*result);
+}
 
-		auto mm = mapID;
-		QStringList maps_rev;
-		if (mm == 0) // Common Event
-		{
-			maps_rev << tr("Common");
+void SearchDialog::copyReferences(bool all) {
+	QStringList lines;
+	for (int i = 0; i < m_results->topLevelItemCount(); ++i) {
+		auto* item = m_results->topLevelItem(i);
+		if (all || item->isSelected()) {
+			if (const auto* result = resultOf(item)) {
+				lines << result->reference();
+			}
 		}
-		else
-		{
-			do
-			{
-				auto& mapinfo = m_project.treeMap().maps[static_cast<size_t>(mm)];
-				maps_rev << ToQString(mapinfo.name);
-				mm = mapinfo.parent_map;
-			} while (mm != 0);
-		}
+	}
+	if (!lines.isEmpty()) {
+		QGuiApplication::clipboard()->setText(lines.join('\n'));
+	}
+}
 
-		const auto descr = Stringizer::stringize(command);
-
-		const int rows = ui->list_result->rowCount();
-		ui->list_result->setRowCount(rows+1);
-		ui->list_result->setItem(rows, 0, new QTableWidgetItem(maps_rev.join(" > ")));
-		ui->list_result->setItem(rows, 1, new QTableWidgetItem(QString::number(eventID)));
-		ui->list_result->setItem(rows, 2, new QTableWidgetItem(QString::number(eventPage)));
-		ui->list_result->setItem(rows, 3, new QTableWidgetItem(QString::number(sourceLine)));
-		ui->list_result->setItem(rows, 4, new QTableWidgetItem(descr));
-
-		objectData.push_back(r);
+void SearchDialog::showContextMenu(const QPoint& pos) {
+	auto* item = m_results->itemAt(pos);
+	QMenu menu(this);
+	if (item) {
+		connect(menu.addAction(tr("Open")), &QAction::triggered, this, [this, item] { openResult(item); });
+		auto* copy = menu.addAction(tr("Copy Reference"));
+		copy->setShortcut(QKeySequence::Copy);
+		connect(copy, &QAction::triggered, this, [this] { copyReferences(false); });
+	}
+	if (!m_found.empty()) {
+		connect(menu.addAction(tr("Copy All Results")), &QAction::triggered, this, [this] { copyReferences(true); });
+	}
+	if (!menu.isEmpty()) {
+		menu.exec(m_results->viewport()->mapToGlobal(pos));
 	}
 }
