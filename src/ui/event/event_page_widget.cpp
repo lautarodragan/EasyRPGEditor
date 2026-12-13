@@ -26,6 +26,11 @@
 #include <QGridLayout>
 #include <QScrollArea>
 #include <QSplitter>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QTimer>
+#include <QToolButton>
+#include "model/project_data.h"
 #include "core.h"
 #include "stringizer.h"
 #include "ui/commands/all_commands.h"
@@ -322,57 +327,204 @@ void EventPageWidget::setContext(const QString& context, const NavLocation& orig
 	ui->commands->setContext(context, origin);
 }
 
-void EventPageWidget::setCompact() {
+namespace {
+	/** Switch the layout of the events panel at these widths, apart to not flicker */
+	constexpr int WideFrom = 860;
+	constexpr int NarrowBelow = 820;
+	const char* ExpandedKey = "EventsPanel/pageSettingsExpanded";
+}
+
+void EventPageWidget::setAdaptive() {
 	auto* grid = qobject_cast<QGridLayout*>(layout());
-	if (!grid) {
+	if (!grid || m_wideMode != -1) {
 		return;
 	}
-
-	// The same grid without the commands, in a scroll area
-	auto* settings = new QWidget();
-	auto* settings_grid = new QGridLayout(settings);
-	settings_grid->setContentsMargins(0, 0, 0, 0);
-	QWidget* commands = nullptr;
-	struct Cell {
-		QWidget* widget;
-		int row, column, rows, columns;
-	};
-	std::vector<Cell> cells;
 	for (int i = 0; i < grid->count(); ++i) {
 		QWidget* widget = grid->itemAt(i)->widget();
 		if (!widget) {
 			continue;
 		}
-		Cell cell{ widget, 0, 0, 1, 1 };
+		Cell cell;
+		cell.widget = widget;
 		grid->getItemPosition(i, &cell.row, &cell.column, &cell.rows, &cell.columns);
 		if (widget->isAncestorOf(ui->commands)) {
-			commands = widget;
+			m_commandsCell = cell;
 		} else {
-			cells.push_back(cell);
+			m_cells.push_back(cell);
 		}
 	}
-	if (!commands) {
+	if (!m_commandsCell.widget) {
 		return;
-	}
-	for (const auto& cell : cells) {
-		settings_grid->addWidget(cell.widget, cell.row, cell.column, cell.rows, cell.columns);
 	}
 	delete grid;
 
-	auto* scroll = new QScrollArea();
-	scroll->setWidget(settings);
-	scroll->setWidgetResizable(true);
-	scroll->setFrameShape(QFrame::NoFrame);
+	m_summary = new QToolButton(this);
+	m_summary->setCheckable(true);
+	m_summary->setAutoRaise(true);
+	m_summary->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	m_summary->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	m_summary->setToolTip(tr("Conditions, graphic, trigger and movement of the page"));
+	connect(m_summary, &QToolButton::toggled, this, &EventPageWidget::setExpanded);
 
-	auto* splitter = new QSplitter(Qt::Vertical, this);
-	splitter->addWidget(scroll);
-	splitter->addWidget(commands);
-	splitter->setStretchFactor(1, 1);
-	splitter->setSizes({ 200, 400 });
+	m_settings = new QWidget();
+	new QGridLayout(m_settings);
+	m_settings->layout()->setContentsMargins(0, 0, 0, 0);
+	m_scroll = new QScrollArea();
+	m_scroll->setWidget(m_settings);
+	m_scroll->setWidgetResizable(true);
+	m_scroll->setFrameShape(QFrame::NoFrame);
+	m_splitter = new QSplitter(Qt::Vertical, this);
+	m_splitter->setChildrenCollapsible(false);
+	m_splitter->addWidget(m_scroll);
+
+	m_wide = new QWidget(this);
+	auto* wide_grid = new QGridLayout(m_wide);
+	wide_grid->setContentsMargins(0, 0, 0, 0);
 
 	auto* box = new QVBoxLayout(this);
 	box->setContentsMargins(0, 0, 0, 0);
-	box->addWidget(splitter);
+	box->addWidget(m_summary);
+	box->addWidget(m_splitter, 1);
+	box->addWidget(m_wide, 1);
+
+	m_expanded = QSettings().value(ExpandedKey, false).toBool();
+	// The summary follows the changes, a look now and then is cheap
+	auto* timer = new QTimer(this);
+	connect(timer, &QTimer::timeout, this, [this] {
+		if (m_summary->isVisible()) {
+			updateSummary();
+		}
+	});
+	timer->start(500);
+
+	m_wideMode = 0;
+	arrange(width() >= WideFrom);
+}
+
+void EventPageWidget::resizeEvent(QResizeEvent* event) {
+	QWidget::resizeEvent(event);
+	if (m_wideMode == 0 && width() >= WideFrom) {
+		arrange(true);
+	} else if (m_wideMode == 1 && width() < NarrowBelow) {
+		arrange(false);
+	}
+}
+
+void EventPageWidget::arrange(bool wide) {
+	// Moving a widget to another layout takes it out of the old one
+	if (wide) {
+		auto* grid = static_cast<QGridLayout*>(m_wide->layout());
+		for (const auto& cell : m_cells) {
+			grid->addWidget(cell.widget, cell.row, cell.column, cell.rows, cell.columns);
+		}
+		const auto& c = m_commandsCell;
+		grid->addWidget(c.widget, c.row, c.column, c.rows, c.columns);
+	} else {
+		auto* grid = static_cast<QGridLayout*>(m_settings->layout());
+		for (const auto& cell : m_cells) {
+			grid->addWidget(cell.widget, cell.row, cell.column, cell.rows, cell.columns);
+		}
+		m_splitter->addWidget(m_commandsCell.widget);
+		m_splitter->setStretchFactor(1, 1);
+	}
+	m_wideMode = wide ? 1 : 0;
+	m_wide->setVisible(wide);
+	m_summary->setVisible(!wide);
+	m_splitter->setVisible(!wide);
+	setExpanded(m_expanded);
+	updateSummary();
+}
+
+void EventPageWidget::setExpanded(bool expanded) {
+	if (expanded != m_expanded) {
+		m_expanded = expanded;
+		QSettings().setValue(ExpandedKey, expanded);
+	}
+	QSignalBlocker blocker(m_summary);
+	m_summary->setChecked(expanded);
+	m_summary->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+	m_scroll->setVisible(expanded);
+	if (expanded) {
+		m_splitter->setSizes({ 300, 400 });
+	}
+}
+
+void EventPageWidget::updateSummary() {
+	if (!m_summary || !m_eventPage) {
+		return;
+	}
+	const QString text = summary(m_project, *m_eventPage);
+	if (m_summary->text() != text) {
+		m_summary->setText(text);
+		// Autostart and parallel stand out, like in the list of events
+		const int trigger = m_eventPage->trigger;
+		QString color;
+		if (trigger == lcf::rpg::EventPage::Trigger_auto_start) {
+			color = "color: rgb(214, 110, 0); font-weight: bold;";
+		} else if (trigger == lcf::rpg::EventPage::Trigger_parallel) {
+			color = "color: rgb(40, 120, 220); font-weight: bold;";
+		}
+		m_summary->setStyleSheet(QString("QToolButton { text-align: left; %1 }").arg(color));
+	}
+}
+
+QString EventPageWidget::summary(const ProjectData& project, const lcf::rpg::EventPage& page) {
+	using Page = lcf::rpg::EventPage;
+	const auto& db = project.database();
+	auto named = [](const auto& list, int id, const char* prefix) {
+		QString name;
+		if (id > 0 && id <= static_cast<int>(list.size())) {
+			name = ToQString(list[id - 1].name);
+		}
+		return QString("%1[%2%3]").arg(prefix).arg(id, 4, 10, QChar('0')).arg(name.isEmpty() ? QString() : ":" + name);
+	};
+
+	QStringList parts;
+	switch (page.trigger) {
+		case Page::Trigger_action: parts << tr("Action Key"); break;
+		case Page::Trigger_touched: parts << tr("Touched"); break;
+		case Page::Trigger_collision: parts << tr("Collision"); break;
+		case Page::Trigger_auto_start: parts << tr("Autostart"); break;
+		case Page::Trigger_parallel: parts << tr("Parallel"); break;
+		default: break;
+	}
+
+	const auto& c = page.condition;
+	if (c.flags.switch_a) {
+		parts << named(db.switches, c.switch_a_id, "S") + " ON";
+	}
+	if (c.flags.switch_b) {
+		parts << named(db.switches, c.switch_b_id, "S") + " ON";
+	}
+	if (c.flags.variable) {
+		static const char* ops[] = { "==", ">=", "<=", ">", "<", "!=" };
+		const int op = c.compare_operator;
+		parts << QString("%1 %2 %3").arg(named(db.variables, c.variable_id, "V"))
+			.arg(op >= 0 && op < 6 ? ops[op] : ">=").arg(c.variable_value);
+	}
+	if (c.flags.item) {
+		parts << tr("Has %1").arg(named(db.items, c.item_id, "Item"));
+	}
+	if (c.flags.actor) {
+		parts << tr("%1 in party").arg(named(db.actors, c.actor_id, "Hero"));
+	}
+	if (c.flags.timer) {
+		parts << tr("Timer 1 ≤ %1:%2").arg(c.timer_sec / 60).arg(c.timer_sec % 60, 2, 10, QChar('0'));
+	}
+	if (c.flags.timer2) {
+		parts << tr("Timer 2 ≤ %1:%2").arg(c.timer2_sec / 60).arg(c.timer2_sec % 60, 2, 10, QChar('0'));
+	}
+
+	switch (page.layer) {
+		case Page::Layers_below: parts << tr("Below Hero"); break;
+		case Page::Layers_same: parts << tr("Same as Hero"); break;
+		case Page::Layers_above: parts << tr("Above Hero"); break;
+		default: break;
+	}
+	if (page.move_type != Page::MoveType_stationary) {
+		parts << tr("Moves");
+	}
+	return parts.join(" · ");
 }
 
 void EventPageWidget::selectCommand(int index) {

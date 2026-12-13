@@ -52,10 +52,16 @@ public:
 	void selectCommand(int index);
 
 	/**
-	 * For a narrow panel: the page settings on top, scrollable, and the
-	 * commands below them, with a splitter in between
+	 * For the events panel: wide, the usual layout. Narrow, a line that sums
+	 * the page settings up and unfolds them, the commands get the rest.
 	 */
-	void setCompact();
+	void setAdaptive();
+
+	/** e.g. "Touched · Below Hero · S[0039:leitergehen] ON" */
+	static QString summary(const ProjectData& project, const lcf::rpg::EventPage& page);
+
+protected:
+	void resizeEvent(QResizeEvent* event) override;
 
 private slots:
 	void on_comboMoveType_currentIndexChanged(int index);
@@ -79,6 +85,28 @@ private slots:
 private:
 
 	void updateGraphic();
+	/** Puts the settings and the commands side by side or one above the other */
+	void arrange(bool wide);
+	void setExpanded(bool expanded);
+	void updateSummary();
+
+	struct Cell {
+		QWidget* widget = nullptr;
+		int row = 0;
+		int column = 0;
+		int rows = 1;
+		int columns = 1;
+	};
+	std::vector<Cell> m_cells;
+	Cell m_commandsCell;
+	/** -1 until setAdaptive(), else 0 narrow, 1 wide */
+	int m_wideMode = -1;
+	bool m_expanded = false;
+	class QToolButton* m_summary = nullptr;
+	class QScrollArea* m_scroll = nullptr;
+	QWidget* m_settings = nullptr;
+	class QSplitter* m_splitter = nullptr;
+	QWidget* m_wide = nullptr;
 
 	Ui::QEventWidget *ui;
 	ProjectData& m_project;

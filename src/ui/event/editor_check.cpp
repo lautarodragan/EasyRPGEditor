@@ -30,6 +30,7 @@
 #include <lcf/rpg/map.h>
 #include <lcf/saveopt.h>
 #include <QPushButton>
+#include <QTabWidget>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QListView>
@@ -99,6 +100,52 @@ int checkEditors(const QString& project_dir) {
 	}
 	core().project() = project;
 	auto& data = project->projectData();
+
+	// The editor of the events panel: every page shown, nothing may look changed
+	auto checkPanel = [&] {
+		int panel_events = 0;
+		int panel_changed = 0;
+		const auto engine = lcf::GetEngineVersion(data.database());
+		{
+			QWidget host;
+			host.resize(460, 900);
+			auto* editor = new EventDialog(data, &host);
+			editor->setEmbedded();
+			editor->resize(host.size());
+			host.show();
+			for (const auto& info : data.treeMap().maps) {
+				if (info.ID == 0 || info.type != lcf::rpg::TreeMap::MapType_map) {
+					continue;
+				}
+				auto map = project->loadMap(info.ID);
+				for (auto& event : map->events) {
+					const QString where = QString("Map%1 event %2").arg(info.ID, 4, 10, QChar('0')).arg(event.ID);
+					auto copy = event;
+					editor->setLocation(where, info.ID);
+					editor->setEvent(copy);
+					auto* tabs = editor->findChild<QTabWidget*>("tabEventPages");
+					for (int i = 0; tabs && i < tabs->count(); ++i) {
+						tabs->setCurrentIndex(i);
+						QApplication::processEvents();
+					}
+					++panel_events;
+					if (editor->isModified()) {
+						++panel_changed;
+						lcf::rpg::Map a, b;
+						a.events = { event };
+						b.events = { editor->currentEvent() };
+						out << "CHANGED " << where << " (events panel):\n" << firstDifferences(mapXml(a, engine), mapXml(b, engine)) << Qt::endl;
+					}
+				}
+			}
+		}
+		out << "Checked " << panel_events << " events in the events panel: " << panel_changed << " changed" << Qt::endl;
+		return panel_changed;
+	};
+	// EASYRPG_CHECK_ONLY=events-panel: only this one, the others take long
+	if (qEnvironmentVariable("EASYRPG_CHECK_ONLY") == "events-panel") {
+		return checkPanel() == 0 ? 0 : 1;
+	}
 
 	EventCommandsWidget widget;
 	int lists = 0;
@@ -177,6 +224,9 @@ int checkEditors(const QString& project_dir) {
 	}
 	out << "Checked " << events << " event dialogs: " << events_changed << " changed" << Qt::endl;
 	dialogs_changed += events_changed;
+
+	const int panel_changed = checkPanel();
+	dialogs_changed += panel_changed;
 
 	// Movement pattern of every event page ("Define Pattern")
 	int routes = 0;

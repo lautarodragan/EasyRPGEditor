@@ -293,7 +293,7 @@ void EventDialog::refreshEventPageTabs() {
 			tab->setContext(tr("%1, page %2").arg(m_location).arg(i + 1), origin);
 		}
 		if (m_embedded) {
-			tab->setCompact();
+			tab->setAdaptive();
 		}
 		ui->tabEventPages->addTab(tab,QString::number(i+1));
 	}
