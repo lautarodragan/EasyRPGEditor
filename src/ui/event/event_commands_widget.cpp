@@ -796,10 +796,12 @@ void EventCommandsWidget::goToMap(const NavLocation& target, const NavLocation& 
 		if (!database_dialog->closeForNavigation()) {
 			return;
 		}
-	} else {
+	} else if (qobject_cast<QDialog*>(dialog)) {
+		// Another dialog, it can't be closed from here
 		return;
 	}
-	// Once the dialog is gone, it's waited for by exec()
+	// In the events panel of a map nothing closes: the changes stay there.
+	// Once a dialog is gone, it's waited for by exec().
 	QTimer::singleShot(0, main_window, [main_window, target, origin] {
 		main_window->navigate(target, origin);
 	});

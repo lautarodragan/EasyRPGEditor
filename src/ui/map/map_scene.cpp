@@ -227,17 +227,18 @@ void MapScene::setEventData(int id, const lcf::rpg::Event &data)
 		if (m_map->events[i].ID == id) {
 			if (m_map->events[i] == data) {
 				m_map->events.erase(m_map->events.begin() + i);
-				redrawMap();
-				return;
 			} else {
 				m_map->events[i] = data;
-				return;
 			}
+			redrawMap();
+			emit eventsChanged();
+			return;
 		}
 	}
 
 	m_map->events.push_back(data);
 	redrawMap();
+	emit eventsChanged();
 }
 
 QMap<int, lcf::rpg::Event*> *MapScene::mapEvents()
@@ -456,6 +457,7 @@ void MapScene::Load(bool revert)
 	redrawMap();
 	m_undoStack->clear();
 	emit mapReverted();
+	emit eventsChanged();
 }
 
 void MapScene::undo()
@@ -488,6 +490,7 @@ void MapScene::on_actionNewEvent()
 		m_undoStack->push(new UndoEvent(event, this));
 		redrawMap();
 		emit mapChanged();
+		emit eventsChanged();
 	}
 }
 
@@ -515,6 +518,7 @@ void MapScene::editEvent(int event_id, int page, int line) {
 		if (result != QDialogButtonBox::Cancel) {
 			m_undoStack->push(new UndoEvent(backup, this));
 			emit mapChanged();
+			emit eventsChanged();
 		}
 		redrawMap();
 		return;
@@ -623,6 +627,7 @@ void MapScene::on_actionPasteEvent() {
 	m_undoStack->push(new UndoEvent(event, this));
 	redrawMap();
 	emit mapChanged();
+	emit eventsChanged();
 }
 
 void MapScene::on_actionDeleteEvent()
@@ -640,7 +645,22 @@ void MapScene::on_actionDeleteEvent()
 		m_map->events.erase(ev);
 		redrawMap();
 		emit mapChanged();
+		emit eventsChanged();
 	}
+}
+
+bool MapScene::applyEvent(const lcf::rpg::Event& event) {
+	for (auto& ev : m_map->events) {
+		if (ev.ID == event.ID) {
+			m_undoStack->push(new UndoEvent(ev, this));
+			ev = event;
+			redrawMap();
+			emit mapChanged();
+			emit eventsChanged();
+			return true;
+		}
+	}
+	return false;
 }
 
 void MapScene::on_actionCopyEventReference() {
@@ -743,6 +763,7 @@ void MapScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 			m_selectionTile->setVisible(true);
 			m_selectionTile->setRect(QRectF(QRect(cur_x*core().tileSize(),cur_y*core().tileSize(),
 												  core().tileSize(),core().tileSize())));
+			emit eventTileSelected(cur_x, cur_y);
 		}
 		else // Start drawing
 		{

@@ -51,6 +51,12 @@ public:
 	/** Selects the command at index (0-based) */
 	void selectCommand(int index);
 
+	/**
+	 * For a narrow panel: the page settings on top, scrollable, and the
+	 * commands below them, with a splitter in between
+	 */
+	void setCompact();
+
 private slots:
 	void on_comboMoveType_currentIndexChanged(int index);
 

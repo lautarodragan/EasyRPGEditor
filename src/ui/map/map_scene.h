@@ -58,6 +58,8 @@ public:
 	void editEvent(int event_id, int page = 0, int line = 0);
 	/** The selected tile, else the tile in the middle of the view: where the editor is, for the history */
 	QPoint locationTile() const;
+	/** Replaces the event with the same ID, with undo, false when it's not on the map */
+	bool applyEvent(const lcf::rpg::Event& event);
 	void editMapProperties(QTreeWidgetItem *item);
 
 signals:
@@ -67,6 +69,12 @@ signals:
 	void mapSaved();
 
 	void mapReverted();
+
+	/** An event was added, changed or removed, e.g. by undo */
+	void eventsChanged();
+
+	/** A tile was selected on the event layer */
+	void eventTileSelected(int x, int y);
 
 public slots:
 	void redrawMap();

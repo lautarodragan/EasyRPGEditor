@@ -55,12 +55,7 @@ int EventDialog::edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& proj
 	dlg.m_location = location;
 	dlg.m_map_id = map_id;
 	dlg.setEvent(event);
-	if (page > 0 && page <= dlg.ui->tabEventPages->count()) {
-		dlg.ui->tabEventPages->setCurrentIndex(page - 1);
-		if (line > 0) {
-			static_cast<EventPageWidget*>(dlg.ui->tabEventPages->widget(page - 1))->selectCommand(line - 1);
-		}
-	}
+	dlg.selectPage(page, line);
 	dlg.exec();
 	if (dlg.lst_result != QDialogButtonBox::Cancel)
 		event = dlg.getEvent();
@@ -147,6 +142,7 @@ void EventDialog::setEvent(lcf::rpg::Event& event)
 {
 	m_event = event;
 	r_event = event;
+	lst_result = QDialogButtonBox::Cancel;
 	ui->lineName->setText(ToQString(m_event.name));
 	this->setWindowTitle(QString("EV: %1").arg(m_event.ID));
 	refreshEventPageTabs();
@@ -171,12 +167,70 @@ void EventDialog::ok()
 		lst_result = QDialogButtonBox::Ok;
 }
 
-bool EventDialog::closeForNavigation()
+void EventDialog::selectPage(int page, int line)
+{
+	if (page > 0 && page <= ui->tabEventPages->count()) {
+		ui->tabEventPages->setCurrentIndex(page - 1);
+		if (line > 0) {
+			static_cast<EventPageWidget*>(ui->tabEventPages->widget(page - 1))->selectCommand(line - 1);
+		}
+	}
+}
+
+void EventDialog::setEmbedded()
+{
+	m_embedded = true;
+	setWindowFlags(Qt::Widget);
+	ui->buttonBox->hide();
+	layout()->setContentsMargins(0, 0, 0, 0);
+	// The page buttons fit a narrow panel
+	for (auto* button : { ui->pushNewPage, ui->pushCopyPage, ui->pushPastePage, ui->pushDeletePage }) {
+		button->setMinimumSize(0, 0);
+		button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+	}
+	// The name gets the room the buttons leave
+	ui->groupBox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+	ui->pushNewPage->setText(tr("New"));
+	ui->pushCopyPage->setText(tr("Copy"));
+	ui->pushPastePage->setText(tr("Paste"));
+	ui->pushDeletePage->setText(tr("Delete"));
+	ui->pushNewPage->setToolTip(tr("New Page"));
+	ui->pushCopyPage->setToolTip(tr("Copy Page"));
+	ui->pushPastePage->setToolTip(tr("Paste Page"));
+	ui->pushDeletePage->setToolTip(tr("Delete Page"));
+	for (auto* button : { ui->pushNewPage, ui->pushCopyPage, ui->pushPastePage, ui->pushDeletePage }) {
+		button->setFixedWidth(button->fontMetrics().horizontalAdvance(button->text()) + 24);
+	}
+}
+
+void EventDialog::setLocation(const QString& location, int map_id)
+{
+	m_location = location;
+	m_map_id = map_id;
+}
+
+lcf::rpg::Event EventDialog::currentEvent() const
 {
 	lcf::rpg::Event current = m_event;
 	current.name = ToDBString(ui->lineName->text());
+	return current;
+}
+
+bool EventDialog::isModified() const
+{
 	const lcf::rpg::Event& saved = lst_result == QDialogButtonBox::Apply ? a_event : r_event;
-	if (equalEvents(current, saved)) {
+	return !equalEvents(currentEvent(), saved);
+}
+
+void EventDialog::markApplied()
+{
+	r_event = currentEvent();
+	lst_result = QDialogButtonBox::Cancel;
+}
+
+bool EventDialog::closeForNavigation()
+{
+	if (!isModified()) {
 		// Keeps what was applied
 		reject();
 		return true;
@@ -237,6 +291,9 @@ void EventDialog::refreshEventPageTabs() {
 				origin = { NavLocation::Kind::MapEvent, m_map_id, m_event.x, m_event.y, m_event.ID, static_cast<int>(i) + 1, 0 };
 			}
 			tab->setContext(tr("%1, page %2").arg(m_location).arg(i + 1), origin);
+		}
+		if (m_embedded) {
+			tab->setCompact();
 		}
 		ui->tabEventPages->addTab(tab,QString::number(i+1));
 	}

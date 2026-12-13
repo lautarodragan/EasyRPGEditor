@@ -54,6 +54,22 @@ public:
 	lcf::rpg::Event getEvent() const;
 	void setEvent(lcf::rpg::Event& event);
 
+	/**
+	 * For the events panel of a map: a widget without the dialog buttons,
+	 * the pages in the compact layout
+	 */
+	void setEmbedded();
+	/** Where the event is, see EventCommandsWidget::setContext, and its map (for the history) */
+	void setLocation(const QString& location, int map_id);
+	/** The event with the changes, applied or not */
+	lcf::rpg::Event currentEvent() const;
+	/** Changes since setEvent() or the last Apply */
+	bool isModified() const;
+	/** The changes are the event now, e.g. once they're saved elsewhere */
+	void markApplied();
+	/** page, line: 1-based, the command to select when not 0 */
+	void selectPage(int page, int line);
+
 private slots:
 	void apply();
 
@@ -75,6 +91,7 @@ private:
 	int lst_result;
 	ProjectData& m_project;
 	QString m_location;
+	bool m_embedded = false;
 	/** The map of the event, for Back after "Go to Map" */
 	int m_map_id = 0;
 	lcf::rpg::EventPage event_page_clipboard;

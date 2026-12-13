@@ -32,6 +32,10 @@
 #include "ui/common/palette_scene.h"
 #include "ui/nav_location.h"
 
+class EventsPanel;
+class QDockWidget;
+class QStackedWidget;
+
 namespace Ui {
 class MainWindow;
 }
@@ -193,6 +197,9 @@ private:
 	void removeMap(const int id);
 	bool convertXYZtoPNG(QFile &xyz_file, QString out_path);
 	void setupNavigation();
+	/** The events panel, one page per open map */
+	void setupEventsPanel();
+	EventsPanel* eventsPanel(int map_id) const { return m_eventPanels.value(map_id); }
 	/** The open map and its selected tile */
 	NavLocation currentLocation();
 	/** Shows the location, false when it's gone (e.g. a deleted map) */
@@ -213,6 +220,10 @@ private:
 	QLineEdit* m_mapFilter = nullptr;
 	/** Expanded state of the map tree before filtering, restored afterwards */
 	QHash<QTreeWidgetItem*, bool> m_mapTreeExpanded;
+	QDockWidget* m_eventsDock = nullptr;
+	QStackedWidget* m_eventsStack = nullptr;
+	QWidget* m_noEvents = nullptr;
+	QMap<int, EventsPanel*> m_eventPanels;
 	QList<NavLocation> m_back;
 	QList<NavLocation> m_forward;
 	QAction* m_actionBack = nullptr;

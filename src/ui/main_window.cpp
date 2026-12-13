@@ -36,6 +36,10 @@
 #include <QMenu>
 #include <QCloseEvent>
 #include <QApplication>
+#include <QDockWidget>
+#include <QLabel>
+#include <QStackedWidget>
+#include "ui/map/events_panel.h"
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QMessageBox>
@@ -135,6 +139,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	setupMapFilter();
 	setupMapTreeMenu();
 	setupNavigation();
+	setupEventsPanel();
 	//Create dialogs
 	dlg_resource = new ResourceManagerDialog(this);
 	dlg_resource->setModal(true);
@@ -747,7 +752,15 @@ QGraphicsView *MainWindow::getView(int id)
 			}
 		}
 		ui->tabMap->addTab(view, themeIcon("map"), mapName);
-		view->setScene(new MapScene(core().project()->projectData(), id, view, this));
+		auto* scene = new MapScene(core().project()->projectData(), id, view, this);
+		view->setScene(scene);
+		auto* panel = new EventsPanel(core().project()->projectData(), *scene, m_eventsStack);
+		m_eventsStack->addWidget(panel);
+		m_eventPanels[id] = panel;
+		// The first tab is current before its panel exists
+		if (ui->tabMap->currentWidget() == view) {
+			m_eventsStack->setCurrentWidget(panel);
+		}
 		connect(getScene(id),
 				SIGNAL(mapChanged()),
 				this,
@@ -803,6 +816,8 @@ void MainWindow::removeView(int id)
 {
 	QGraphicsView* view = m_views[id];
 	MapScene* scene = static_cast<MapScene*>(view->scene());
+	// The panel goes first, it refers to the scene
+	delete m_eventPanels.take(id);
 	m_views.remove(id);
 	delete scene;
 	delete view;
@@ -935,6 +950,8 @@ void MainWindow::on_tabMap_tabCloseRequested(int index)
 {
 	if (!getTabScene(index))
 		return;
+	if (auto* panel = eventsPanel(getTabScene(index)->id()); panel && !panel->confirmPendingChanges())
+		return;
 	if (getTabScene(index)->isModified())
 	{
 		int result = QMessageBox::question(this,
@@ -967,6 +984,11 @@ void MainWindow::on_actionMapClose_triggered()
 void MainWindow::on_tabMap_currentChanged(int index)
 {
 	ui->actionMapClose->setEnabled(index != -1);
+	if (auto* scene = currentScene(); scene && m_eventPanels.contains(scene->id())) {
+		m_eventsStack->setCurrentWidget(m_eventPanels[scene->id()]);
+	} else {
+		m_eventsStack->setCurrentWidget(m_noEvents);
+	}
 	if (index == -1)
 	{
 		core().setCurrentMapId(0);
@@ -1084,6 +1106,12 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 bool MainWindow::saveAll()
 {
+	// Changes in the events panels first, applied they're map changes
+	for (auto* panel : std::as_const(m_eventPanels)) {
+		if (!panel->confirmPendingChanges()) {
+			return false;
+		}
+	}
 	bool need_save = false;
 	for (int i = 0; i < ui->tabMap->count(); i++)
 		if (getTabScene(i)->isModified())
@@ -1119,14 +1147,22 @@ bool MainWindow::saveAll()
 
 void MainWindow::on_actionMapSave_triggered()
 {
-	if(currentScene())
+	if(currentScene()) {
+		if (auto* panel = eventsPanel(currentScene()->id()); panel && !panel->confirmPendingChanges()) {
+			return;
+		}
 		currentScene()->Save();
+	}
 }
 
 void MainWindow::on_actionMapRevert_triggered()
 {
-	if (currentScene())
+	if (currentScene()) {
+		if (auto* panel = eventsPanel(currentScene()->id())) {
+			panel->discardChanges();
+		}
 		currentScene()->Load(true);
+	}
 }
 
 
@@ -1467,6 +1503,26 @@ void MainWindow::openSearchResult(const ProjectSearch::Result& result, const Nav
 	});
 }
 
+void MainWindow::setupEventsPanel()
+{
+	m_eventsDock = new QDockWidget(tr("Events"), this);
+	m_eventsDock->setObjectName("dockEvents");
+	m_eventsDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
+	m_eventsStack = new QStackedWidget(m_eventsDock);
+	auto* none = new QLabel(tr("Open a map to see its events."), m_eventsStack);
+	none->setAlignment(Qt::AlignCenter);
+	m_noEvents = none;
+	m_eventsStack->addWidget(m_noEvents);
+	m_eventsDock->setWidget(m_eventsStack);
+	addDockWidget(Qt::RightDockWidgetArea, m_eventsDock);
+	resizeDocks({ m_eventsDock }, { 460 }, Qt::Horizontal);
+
+	auto* toggle = m_eventsDock->toggleViewAction();
+	toggle->setText(tr("Events Panel"));
+	toggle->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+	ui->menuView->addAction(toggle);
+}
+
 void MainWindow::setupNavigation()
 {
 	m_actionBack = new QAction(tr("Back"), this);
@@ -1602,8 +1658,11 @@ bool MainWindow::goTo(const NavLocation& location)
 			}
 			selectTile(ev->x, ev->y);
 			scene->centerOnTile(ev->x, ev->y);
-			if (location.page > 0) {
-				scene->editEvent(location.id, location.page, location.line);
+			// In the events panel of the map, no dialog to close
+			if (auto* panel = eventsPanel(location.map_id)) {
+				m_eventsDock->show();
+				m_eventsDock->raise();
+				panel->showEvent(location.id, location.page, location.line);
 			}
 			return true;
 		}

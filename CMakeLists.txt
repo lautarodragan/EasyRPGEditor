@@ -420,6 +420,8 @@ set(EDITOR_SOURCES
 	src/ui/nav_location.h
 	src/ui/map/map_scene.cpp
 	src/ui/map/map_scene.h
+	src/ui/map/events_panel.cpp
+	src/ui/map/events_panel.h
 	src/ui/map/undo_draw.cpp
 	src/ui/map/undo_draw.h
 	src/ui/map/undo_event.cpp

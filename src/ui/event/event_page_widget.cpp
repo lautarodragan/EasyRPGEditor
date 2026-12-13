@@ -23,6 +23,9 @@
 #include "ui_event_page_widget.h"
 #include <QDialogButtonBox>
 #include <QMessageBox>
+#include <QGridLayout>
+#include <QScrollArea>
+#include <QSplitter>
 #include "core.h"
 #include "stringizer.h"
 #include "ui/commands/all_commands.h"
@@ -317,6 +320,59 @@ void EventPageWidget::on_pushMovePattern_clicked()
 
 void EventPageWidget::setContext(const QString& context, const NavLocation& origin) {
 	ui->commands->setContext(context, origin);
+}
+
+void EventPageWidget::setCompact() {
+	auto* grid = qobject_cast<QGridLayout*>(layout());
+	if (!grid) {
+		return;
+	}
+
+	// The same grid without the commands, in a scroll area
+	auto* settings = new QWidget();
+	auto* settings_grid = new QGridLayout(settings);
+	settings_grid->setContentsMargins(0, 0, 0, 0);
+	QWidget* commands = nullptr;
+	struct Cell {
+		QWidget* widget;
+		int row, column, rows, columns;
+	};
+	std::vector<Cell> cells;
+	for (int i = 0; i < grid->count(); ++i) {
+		QWidget* widget = grid->itemAt(i)->widget();
+		if (!widget) {
+			continue;
+		}
+		Cell cell{ widget, 0, 0, 1, 1 };
+		grid->getItemPosition(i, &cell.row, &cell.column, &cell.rows, &cell.columns);
+		if (widget->isAncestorOf(ui->commands)) {
+			commands = widget;
+		} else {
+			cells.push_back(cell);
+		}
+	}
+	if (!commands) {
+		return;
+	}
+	for (const auto& cell : cells) {
+		settings_grid->addWidget(cell.widget, cell.row, cell.column, cell.rows, cell.columns);
+	}
+	delete grid;
+
+	auto* scroll = new QScrollArea();
+	scroll->setWidget(settings);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+
+	auto* splitter = new QSplitter(Qt::Vertical, this);
+	splitter->addWidget(scroll);
+	splitter->addWidget(commands);
+	splitter->setStretchFactor(1, 1);
+	splitter->setSizes({ 200, 400 });
+
+	auto* box = new QVBoxLayout(this);
+	box->setContentsMargins(0, 0, 0, 0);
+	box->addWidget(splitter);
 }
 
 void EventPageWidget::selectCommand(int index) {
