@@ -520,6 +520,14 @@ void EventCommandsWidget::selectIndex(int index) {
 	}
 }
 
+NavLocation EventCommandsWidget::location() const {
+	NavLocation location = m_origin;
+	if (location.isValid() && currentItem() && !currentItem()->text(1).isEmpty()) {
+		location.line = currentItem()->text(1).toInt() + 1;
+	}
+	return location;
+}
+
 void EventCommandsWidget::keyPressEvent(QKeyEvent* event) {
 	auto* item = isEndLine(currentItem()) ? nullptr : currentItem();
 

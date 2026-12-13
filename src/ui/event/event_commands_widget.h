@@ -56,6 +56,9 @@ public:
 	/** Selects the command at index (0-based) and scrolls to it */
 	void selectIndex(int index);
 
+	/** Where the selected command is, for the history, not valid without a context */
+	NavLocation location() const;
+
 private:
 	template<typename T>
 	void setDataInternal(ProjectData& project, T* event);

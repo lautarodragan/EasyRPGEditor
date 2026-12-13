@@ -60,8 +60,11 @@ public:
 	void findUsages(EventReferences::Kind kind, int id);
 	/** Opens the map, selects the tile and scrolls to it, false when the map can't be opened */
 	bool openMapAt(int map_id, int x, int y);
-	/** Opens the map event, common event, troop or database entry of the result */
-	void openSearchResult(const ProjectSearch::Result& result);
+	/**
+	 * Opens the map event, common event, troop or database entry of the result,
+	 * origin is where Back returns, the open map when not valid
+	 */
+	void openSearchResult(const ProjectSearch::Result& result, const NavLocation& origin = {});
 
 	/**
 	 * Goes to target and remembers where the editor was for Back: origin, or

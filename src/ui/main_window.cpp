@@ -1437,19 +1437,19 @@ bool MainWindow::openMapAt(int map_id, int x, int y)
 	return true;
 }
 
-void MainWindow::openSearchResult(const ProjectSearch::Result& result)
+void MainWindow::openSearchResult(const ProjectSearch::Result& result, const NavLocation& origin)
 {
 	using Place = ProjectSearch::Result::Place;
 
 	switch (result.place) {
 		case Place::MapEvent:
-			navigate({ NavLocation::Kind::MapEvent, result.map_id, 0, 0, result.id, result.page, result.line });
+			navigate({ NavLocation::Kind::MapEvent, result.map_id, 0, 0, result.id, result.page, result.line }, origin);
 			return;
 		case Place::CommonEvent:
-			navigate({ NavLocation::Kind::CommonEvent, 0, 0, 0, result.id, 0, result.line });
+			navigate({ NavLocation::Kind::CommonEvent, 0, 0, 0, result.id, 0, result.line }, origin);
 			return;
 		case Place::Troop:
-			navigate({ NavLocation::Kind::Troop, 0, 0, 0, result.id, result.page, result.line });
+			navigate({ NavLocation::Kind::Troop, 0, 0, 0, result.id, result.page, result.line }, origin);
 			return;
 		default:
 			break;

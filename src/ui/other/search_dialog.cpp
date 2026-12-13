@@ -18,6 +18,8 @@
 #include "search_dialog.h"
 #include "ui/main_window.h"
 #include "ui/map/map_scene.h"
+#include "ui/event/event_dialog.h"
+#include "ui/event/event_commands_widget.h"
 #include "model/project.h"
 #include "model/project_data.h"
 #include "common/dbstring.h"
@@ -37,6 +39,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QThread>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -518,9 +521,33 @@ void SearchDialog::openResult(QTreeWidgetItem* item) {
 	if (!result) {
 		return;
 	}
-	// Opened from a dialog, e.g. the database, everything else waits for it
+	// Opened from a dialog, e.g. the database, everything else waits for it:
+	// the event and database dialogs are closed (asking about the changes),
+	// any other dialog, e.g. a command editor on top of them, first
 	if (auto* modal = QApplication::activeModalWidget(); modal && modal != this) {
-		m_status->setText(tr("Close \"%1\" to open the result.").arg(modal->windowTitle()));
+		// Back returns to the command shown in the dialog
+		NavLocation origin;
+		for (auto* commands : modal->findChildren<EventCommandsWidget*>()) {
+			if (commands->isVisible() && commands->location().isValid()) {
+				origin = commands->location();
+				break;
+			}
+		}
+		bool closed = false;
+		if (auto* event_dialog = qobject_cast<EventDialog*>(modal)) {
+			closed = event_dialog->closeForNavigation();
+		} else if (auto* database_dialog = qobject_cast<DatabaseDialog*>(modal)) {
+			closed = database_dialog->closeForNavigation();
+		} else {
+			m_status->setText(tr("Close \"%1\" to open the result.").arg(modal->windowTitle()));
+			return;
+		}
+		if (closed) {
+			// This dialog goes with its parent, the result opens once both are gone
+			QTimer::singleShot(0, &m_mainWindow, [main_window = &m_mainWindow, result = *result, origin] {
+				main_window->openSearchResult(result, origin);
+			});
+		}
 		return;
 	}
 	m_mainWindow.openSearchResult(*result);
