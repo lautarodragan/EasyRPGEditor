@@ -550,7 +550,6 @@ void EventCommandsWidget::showContextMenu(const QPoint& pos) {
 
 	if (item) {
 		connect(menu.addAction(tr("Edit") + "..."), &QAction::triggered, this, [&]{ editEvent(item, 0); });
-		addOpenMapAction(menu, item);
 	}
 	auto* insertAct = menu.addAction(tr("Insert command") + "...");
 	insertAct->setShortcut(QKeySequence(Qt::Key_Insert));
@@ -580,6 +579,10 @@ void EventCommandsWidget::showContextMenu(const QPoint& pos) {
 	connect(menu.addAction(tr("Copy All as Text")), &QAction::triggered, this, [&]{ copyAsText(nullptr); });
 
 	if (item) {
+		// Where the command goes and what it uses, together at the end
+		// (QMenu collapses the separator when both add nothing)
+		menu.addSeparator();
+		addOpenMapAction(menu, item);
 		addFindUsagesMenu(menu, item);
 	}
 
@@ -815,7 +818,6 @@ void EventCommandsWidget::addFindUsagesMenu(QMenu& menu, QTreeWidgetItem* item) 
 		return;
 	}
 
-	menu.addSeparator();
 	for (const auto& [kind, id] : targets) {
 		auto* action = menu.addAction(tr("Find Usages of %1").arg(ProjectSearch::targetName(*m_project, kind, id)));
 		connect(action, &QAction::triggered, main_window, [main_window, kind = kind, id = id] {
