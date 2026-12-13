@@ -75,6 +75,8 @@ private:
 	void copyAsText(QTreeWidgetItem* item);
 	/** "Find Usages of ..." for the switches, variables, etc. of the command */
 	void addFindUsagesMenu(QMenu& menu, QTreeWidgetItem* item);
+	/** "Open Map [0028: Castle] at (5, 7)" for teleports and other commands with a destination */
+	void addOpenMapAction(QMenu& menu, QTreeWidgetItem* item);
 	QString m_context;
 
 	/** Result of openEditor for commands without an editor */

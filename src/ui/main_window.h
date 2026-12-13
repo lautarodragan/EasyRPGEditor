@@ -57,6 +57,8 @@ public:
 	MapScene* openedScene(int id) const;
 	/** Shows where the switch, variable, item, common event or map is used */
 	void findUsages(EventReferences::Kind kind, int id);
+	/** Opens the map, selects the tile and scrolls to it, false when the map can't be opened */
+	bool openMapAt(int map_id, int x, int y);
 	/** Opens the map event, common event, troop or database entry of the result */
 	void openSearchResult(const ProjectSearch::Result& result);
 

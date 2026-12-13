@@ -38,6 +38,7 @@
 #include <QKeyEvent>
 #include <QTreeWidgetItemIterator>
 #include <memory>
+#include <optional>
 
 
 EventCommandsWidget::EventCommandsWidget(QWidget* parent) :
@@ -545,6 +546,7 @@ void EventCommandsWidget::showContextMenu(const QPoint& pos) {
 
 	if (item) {
 		connect(menu.addAction(tr("Edit") + "..."), &QAction::triggered, this, [&]{ editEvent(item, 0); });
+		addOpenMapAction(menu, item);
 	}
 	auto* insertAct = menu.addAction(tr("Insert command") + "...");
 	insertAct->setShortcut(QKeySequence(Qt::Key_Insert));
@@ -727,6 +729,57 @@ QStringList EventCommandsWidget::checkEditorsRoundTrip(int& opened, QStringList&
 	}
 
 	return changed;
+}
+
+namespace {
+	struct MapTarget {
+		int map_id;
+		int x;
+		int y;
+	};
+
+	/** The destination of a teleport, a vehicle placed on a fixed map, a teleport or escape target */
+	std::optional<MapTarget> mapTarget(const lcf::rpg::EventCommand& cmd) {
+		using Cmd = lcf::rpg::EventCommand::Code;
+		auto p = [&cmd](size_t i) { return i < cmd.parameters.size() ? cmd.parameters[i] : 0; };
+		switch (static_cast<Cmd>(cmd.code)) {
+			case Cmd::Teleport:
+			case Cmd::EscapeTarget:
+				return MapTarget{p(0), p(1), p(2)};
+			case Cmd::SetVehicleLocation:
+				// 1: the location comes from variables
+				if (p(1) == 0) {
+					return MapTarget{p(2), p(3), p(4)};
+				}
+				return std::nullopt;
+			case Cmd::TeleportTargets:
+				// 1: removes the target
+				if (p(0) == 0) {
+					return MapTarget{p(1), p(2), p(3)};
+				}
+				return std::nullopt;
+			default:
+				return std::nullopt;
+		}
+	}
+}
+
+void EventCommandsWidget::addOpenMapAction(QMenu& menu, QTreeWidgetItem* item) {
+	auto* main_window = MainWindow::instance();
+	const int index = item->text(1).toInt();
+	if (!main_window || !m_project || !m_commands || index < 0 || index >= static_cast<int>(m_commands->size())) {
+		return;
+	}
+	const auto target = mapTarget((*m_commands)[index]);
+	if (!target || !m_project->isEditableMap(target->map_id)) {
+		return;
+	}
+	const QString name = ProjectSearch::targetName(*m_project, EventReferences::Kind::Map, target->map_id);
+	auto* action = menu.addAction(tr("Open %1 at (%2, %3)").arg(name).arg(target->x).arg(target->y));
+	action->setToolTip(tr("Opens the destination map in the editor, behind this dialog"));
+	connect(action, &QAction::triggered, main_window, [main_window, target = *target] {
+		main_window->openMapAt(target.map_id, target.x, target.y);
+	});
 }
 
 void EventCommandsWidget::addFindUsagesMenu(QMenu& menu, QTreeWidgetItem* item) {

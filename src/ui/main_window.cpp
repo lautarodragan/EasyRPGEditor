@@ -1411,6 +1411,22 @@ void MainWindow::findUsages(EventReferences::Kind kind, int id)
 	dialog->findUsages(kind, id);
 }
 
+bool MainWindow::openMapAt(int map_id, int x, int y)
+{
+	if (!core().project() || !core().project()->projectData().isEditableMap(map_id) || !m_treeItems.contains(map_id)) {
+		return false;
+	}
+	openScene(map_id);
+	auto* scene = currentScene();
+	if (!scene || scene->id() != map_id) {
+		return false;
+	}
+	ui->treeMap->setCurrentItem(m_treeItems[map_id]);
+	selectTile(x, y);
+	scene->centerOnTile(x, y);
+	return true;
+}
+
 void MainWindow::openSearchResult(const ProjectSearch::Result& result)
 {
 	using Place = ProjectSearch::Result::Place;
