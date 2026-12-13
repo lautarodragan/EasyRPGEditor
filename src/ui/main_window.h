@@ -205,6 +205,12 @@ private:
 	/** The events panel, one page per open map */
 	void setupEventsPanel();
 	void setupSearchPanel();
+	/**
+	 * Alt+1..4: shows and focuses a panel, like the tool windows of an IDE.
+	 * Hides it when it has the focus already.
+	 */
+	void setupPanelShortcuts();
+	void togglePanel(QDockWidget* dock, const std::function<void()>& focus);
 	EventsPanel* eventsPanel(int map_id) const { return m_eventPanels.value(map_id); }
 	/** The open map and its selected tile */
 	NavLocation currentLocation();

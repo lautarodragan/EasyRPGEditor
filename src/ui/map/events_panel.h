@@ -58,6 +58,8 @@ public:
 	void apply();
 	/** Drops the changes, the event as it is on the map */
 	void discardChanges();
+	/** Focuses the list of events */
+	void focusList();
 	/** The selected command, for the history */
 	NavLocation location() const;
 

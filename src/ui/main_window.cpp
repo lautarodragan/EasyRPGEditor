@@ -141,6 +141,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	setupNavigation();
 	setupEventsPanel();
 	setupSearchPanel();
+	setupPanelShortcuts();
 	//Create dialogs
 	dlg_resource = new ResourceManagerDialog(this);
 	dlg_resource->setModal(true);
@@ -1537,7 +1538,6 @@ void MainWindow::setupEventsPanel()
 
 	auto* toggle = m_eventsDock->toggleViewAction();
 	toggle->setText(tr("Events Panel"));
-	toggle->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
 	ui->menuView->addAction(toggle);
 }
 
@@ -1557,6 +1557,56 @@ void MainWindow::setupSearchPanel()
 	toggle->setText(tr("Search Panel"));
 	ui->actionSearch->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
 	ui->menuView->addAction(toggle);
+}
+
+void MainWindow::setupPanelShortcuts()
+{
+	struct Panel {
+		QString name;
+		QDockWidget* dock;
+		std::function<void()> focus;
+	};
+	const std::vector<Panel> panels = {
+		{ tr("Map Tree"), ui->dockMapTree, [this] { ui->treeMap->setFocus(Qt::ShortcutFocusReason); } },
+		{ tr("Palette"), ui->dockPalette, [this] { ui->graphicsPalette->setFocus(Qt::ShortcutFocusReason); } },
+		{ tr("Events"), m_eventsDock, [this] {
+			if (auto* panel = qobject_cast<EventsPanel*>(m_eventsStack->currentWidget())) {
+				panel->focusList();
+			}
+		} },
+		{ tr("Search"), m_searchDock, [this] {
+			if (searchdialog) {
+				searchdialog->focusInput();
+			}
+		} },
+	};
+
+	ui->menuView->addSeparator();
+	for (size_t i = 0; i < panels.size(); ++i) {
+		const auto& panel = panels[i];
+		auto* action = ui->menuView->addAction(tr("Go to %1").arg(panel.name));
+		action->setShortcut(QKeySequence(Qt::ALT | static_cast<Qt::Key>(Qt::Key_1 + i)));
+		action->setToolTip(tr("Shows and focuses the panel, hides it when it has the focus"));
+		connect(action, &QAction::triggered, this, [this, dock = panel.dock, focus = panel.focus] {
+			togglePanel(dock, focus);
+		});
+	}
+}
+
+void MainWindow::togglePanel(QDockWidget* dock, const std::function<void()>& focus)
+{
+	const bool focused = dock->isVisible() && dock->isAncestorOf(QApplication::focusWidget());
+	if (focused) {
+		dock->hide();
+		focusMap();
+	} else {
+		dock->show();
+		dock->raise();
+		focus();
+	}
+	// The View menu shows whether these two are visible
+	ui->actionPaletteToggle->setChecked(ui->dockPalette->isVisible());
+	ui->actionMapTreeToggle->setChecked(ui->dockMapTree->isVisible());
 }
 
 void MainWindow::setupNavigation()

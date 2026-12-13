@@ -340,6 +340,13 @@ void EventsPanel::discardChanges() {
 	reload();
 }
 
+void EventsPanel::focusList() {
+	m_list->setFocus(Qt::ShortcutFocusReason);
+	if (!m_list->currentItem() && m_list->topLevelItemCount() > 0) {
+		selectInList(m_list->topLevelItem(0)->data(0, IdRole).toInt());
+	}
+}
+
 NavLocation EventsPanel::location() const {
 	for (auto* commands : m_editor->findChildren<EventCommandsWidget*>()) {
 		if (commands->isVisible() && commands->location().isValid()) {
