@@ -18,6 +18,7 @@
 #pragma once
 
 #include <QWidget>
+#include "ui/nav_location.h"
 #include <lcf/rpg/eventpage.h>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsOpacityEffect>
@@ -45,7 +46,7 @@ public:
 	lcf::rpg::EventPage *eventPage() const;
 	void setEventPage(lcf::rpg::EventPage *eventPage);
 	/** See EventCommandsWidget::setContext */
-	void setContext(const QString& context);
+	void setContext(const QString& context, const NavLocation& origin = {});
 
 	/** Selects the command at index (0-based) */
 	void selectCommand(int index);

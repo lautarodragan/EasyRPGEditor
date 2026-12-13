@@ -45,6 +45,7 @@ edit-cut: edit-cut
 edit-copy: edit-copy
 edit-paste: edit-paste
 edit-undo: edit-undo
+go-previous, go-next: drawn for the editor, like go-previous and go-next
 edit-redo: edit-redo
 edit-delete: edit-delete
 edit-find: edit-find

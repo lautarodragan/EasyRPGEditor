@@ -56,6 +56,8 @@ public:
 	const lcf::rpg::Map& map() const;
 	/** Opens the event dialog, page and line (1-based) select a command when not 0 */
 	void editEvent(int event_id, int page = 0, int line = 0);
+	/** The selected tile, else the tile in the middle of the view: where the editor is, for the history */
+	QPoint locationTile() const;
 	void editMapProperties(QTreeWidgetItem *item);
 
 signals:
@@ -142,6 +144,9 @@ private:
 
 
 	QMenu *m_eventMenu;
+	/** "Go to" entries of the teleports of the event under the cursor, rebuilt for each menu */
+	QList<QAction*> m_teleportActions;
+	void addTeleportActions(const lcf::rpg::Event& event);
 	QGraphicsPixmapItem *m_lowerpix;
 	QGraphicsPixmapItem *m_upperpix;
 	QGraphicsItemGroup* m_lines;

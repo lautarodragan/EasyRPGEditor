@@ -52,7 +52,8 @@ void CommonEventWidget::setData(lcf::rpg::CommonEvent* common_event) {
 	LcfWidgetBinding::bind(ui->comboSwitch, m_current->switch_id);
 
 	ui->commands->setData(m_project, m_current);
-	ui->commands->setContext(common_event ? EventText::commonEventLocation(*m_current) : QString());
+	ui->commands->setContext(common_event ? EventText::commonEventLocation(*m_current) : QString(),
+		common_event ? NavLocation{ NavLocation::Kind::CommonEvent, 0, 0, 0, m_current->ID } : NavLocation{});
 
 	this->setEnabled(common_event != nullptr);
 	updateComboSwitchEnabled();

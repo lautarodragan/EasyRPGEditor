@@ -40,8 +40,8 @@ void BattlePageWidget::setEventPage(ProjectData& project, lcf::rpg::TroopPage* e
 	ui->commands->setData(project, eventPage);
 }
 
-void BattlePageWidget::setContext(const QString& context) {
-	ui->commands->setContext(context);
+void BattlePageWidget::setContext(const QString& context, const NavLocation& origin) {
+	ui->commands->setContext(context, origin);
 }
 
 void BattlePageWidget::selectCommand(int index) {

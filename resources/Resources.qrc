@@ -23,6 +23,8 @@
         <file alias="edit-cut">icons/bright/edit-cut.svg</file>
         <file alias="edit-delete">icons/bright/edit-delete.svg</file>
         <file alias="edit-find">icons/bright/edit-find.svg</file>
+        <file alias="go-next">icons/bright/go-next.svg</file>
+        <file alias="go-previous">icons/bright/go-previous.svg</file>
         <file alias="edit-paste">icons/bright/edit-paste.svg</file>
         <file alias="edit-redo">icons/bright/edit-redo.svg</file>
         <file alias="edit-undo">icons/bright/edit-undo.svg</file>
@@ -66,6 +68,8 @@
         <file alias="edit-cut">icons/dark/edit-cut.svg</file>
         <file alias="edit-delete">icons/dark/edit-delete.svg</file>
         <file alias="edit-find">icons/dark/edit-find.svg</file>
+        <file alias="go-next">icons/dark/go-next.svg</file>
+        <file alias="go-previous">icons/dark/go-previous.svg</file>
         <file alias="edit-paste">icons/dark/edit-paste.svg</file>
         <file alias="edit-redo">icons/dark/edit-redo.svg</file>
         <file alias="edit-undo">icons/dark/edit-undo.svg</file>

@@ -315,8 +315,8 @@ void EventPageWidget::on_pushMovePattern_clicked()
 	dialog.exec();
 }
 
-void EventPageWidget::setContext(const QString& context) {
-	ui->commands->setContext(context);
+void EventPageWidget::setContext(const QString& context, const NavLocation& origin) {
+	ui->commands->setContext(context, origin);
 }
 
 void EventPageWidget::selectCommand(int index) {

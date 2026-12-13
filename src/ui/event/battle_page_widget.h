@@ -18,6 +18,7 @@
 #pragma once
 
 #include <QWidget>
+#include "ui/nav_location.h"
 #include <lcf/rpg/trooppage.h>
 
 class ProjectData;
@@ -37,7 +38,7 @@ public:
 	lcf::rpg::TroopPage* eventPage() const;
 	void setEventPage(ProjectData& project, lcf::rpg::TroopPage *eventPage);
 	/** See EventCommandsWidget::setContext */
-	void setContext(const QString& context);
+	void setContext(const QString& context, const NavLocation& origin = {});
 
 	/** Selects the command at index (0-based) */
 	void selectCommand(int index);

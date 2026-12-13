@@ -72,6 +72,8 @@ public:
 	void showEnemy(int id);
 	void showSwitch(int id);
 	void showVariable(int id);
+	/** Closes the dialog to go somewhere else, asks first whether to apply the changes. False when the user cancels. */
+	bool closeForNavigation();
 
 signals:
 	void currentActorChanged(lcf::rpg::Actor *actor);

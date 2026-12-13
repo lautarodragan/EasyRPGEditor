@@ -134,6 +134,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	ui->widgetBar2->layout()->addWidget(ui->toolBar2);
 	setupMapFilter();
 	setupMapTreeMenu();
+	setupNavigation();
 	//Create dialogs
 	dlg_resource = new ResourceManagerDialog(this);
 	dlg_resource->setModal(true);
@@ -216,6 +217,9 @@ void MainWindow::LoadProject(QString foldername)
 	m_settings.setValue(CURRENT_PROJECT_KEY, core().project()->projectDir().absolutePath());
 	m_mapFilter->clear();
 	ui->treeMap->clear();
+	m_back.clear();
+	m_forward.clear();
+	updateNavigationActions();
 	QTreeWidgetItem *root = new QTreeWidgetItem();
 	root->setData(1, Qt::DisplayRole, 0);
 	root->setData(0,Qt::DisplayRole,  core().project()->gameTitle());
@@ -389,6 +393,9 @@ void MainWindow::ImportProject(const QDir& src_dir, QDir& target_dir, bool conve
 	QList<QVariant> m_scaleList;
 	m_mapFilter->clear();
 	ui->treeMap->clear();
+	m_back.clear();
+	m_forward.clear();
+	updateNavigationActions();
 	QTreeWidgetItem *root = new QTreeWidgetItem();
 	root->setData(1, Qt::DisplayRole, 0);
 	root->setData(0,Qt::DisplayRole,  prj->gameTitle());
@@ -825,6 +832,9 @@ void MainWindow::on_actionProjectClose_triggered()
 	if (result == true) {
 		m_mapFilter->clear();
 		ui->treeMap->clear();
+		m_back.clear();
+		m_forward.clear();
+		updateNavigationActions();
 		while (ui->tabMap->currentIndex() != -1)
 			removeView(currentScene()->id());
 
@@ -1431,47 +1441,186 @@ void MainWindow::openSearchResult(const ProjectSearch::Result& result)
 {
 	using Place = ProjectSearch::Result::Place;
 
-	if (result.place == Place::MapEvent) {
-		if (!m_treeItems.contains(result.map_id)) {
+	switch (result.place) {
+		case Place::MapEvent:
+			navigate({ NavLocation::Kind::MapEvent, result.map_id, 0, 0, result.id, result.page, result.line });
 			return;
-		}
-		openScene(result.map_id);
-		auto* scene = currentScene();
-		if (!scene || scene->id() != result.map_id) {
+		case Place::CommonEvent:
+			navigate({ NavLocation::Kind::CommonEvent, 0, 0, 0, result.id, 0, result.line });
 			return;
-		}
-		for (const auto& event : scene->map().events) {
-			if (event.ID == result.id) {
-				selectTile(event.x, event.y);
-				scene->centerOnTile(event.x, event.y);
-				break;
-			}
-		}
-		if (result.page > 0) {
-			scene->editEvent(result.id, result.page, result.line);
-		}
-		return;
+		case Place::Troop:
+			navigate({ NavLocation::Kind::Troop, 0, 0, 0, result.id, result.page, result.line });
+			return;
+		default:
+			break;
 	}
 
+	// Database entries aren't in the history: the database dialog is modal
 	execDatabase([&result](DatabaseDialog& dialog) {
-		switch (result.place) {
-			case Place::CommonEvent:
-				dialog.showCommonEvent(result.id, result.line);
-				break;
-			case Place::Troop:
-				dialog.showTroop(result.id, result.page, result.line);
-				break;
-			default:
-				if (result.entry_type == "Item") {
-					dialog.showItem(result.id);
-				} else if (result.entry_type == "Skill") {
-					dialog.showSkill(result.id);
-				} else if (result.entry_type == "Enemy") {
-					dialog.showEnemy(result.id);
-				}
-				break;
+		if (result.entry_type == "Item") {
+			dialog.showItem(result.id);
+		} else if (result.entry_type == "Skill") {
+			dialog.showSkill(result.id);
+		} else if (result.entry_type == "Enemy") {
+			dialog.showEnemy(result.id);
 		}
 	});
+}
+
+void MainWindow::setupNavigation()
+{
+	m_actionBack = new QAction(tr("Back"), this);
+	m_actionBack->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
+	m_actionBack->setToolTip(tr("Back (Alt+Left): where you were before going to a map, event or search result"));
+	m_actionForward = new QAction(tr("Forward"), this);
+	m_actionForward->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Right));
+	m_actionForward->setToolTip(tr("Forward (Alt+Right)"));
+	connect(m_actionBack, &QAction::triggered, this, &MainWindow::navigateBack);
+	connect(m_actionForward, &QAction::triggered, this, &MainWindow::navigateForward);
+
+	// After Search, in the toolbar and the Tools menu
+	for (QWidget* widget : { static_cast<QWidget*>(ui->mainToolBar), static_cast<QWidget*>(ui->menuTools) }) {
+		const auto actions = widget->actions();
+		const qsizetype index = actions.indexOf(ui->actionSearch);
+		QAction* before = index >= 0 && index + 1 < actions.size() ? actions[index + 1] : nullptr;
+		widget->insertAction(before, m_actionBack);
+		widget->insertAction(before, m_actionForward);
+	}
+	refreshIcons();
+	updateNavigationActions();
+}
+
+void MainWindow::updateNavigationActions()
+{
+	m_actionBack->setEnabled(!m_back.isEmpty());
+	m_actionForward->setEnabled(!m_forward.isEmpty());
+}
+
+NavLocation MainWindow::currentLocation()
+{
+	auto* scene = currentScene();
+	if (!scene) {
+		return {};
+	}
+	const QPoint tile = scene->locationTile();
+	return NavLocation::map(scene->id(), tile.x(), tile.y());
+}
+
+void MainWindow::navigate(const NavLocation& target, const NavLocation& origin)
+{
+	if (!core().project()) {
+		return;
+	}
+	const NavLocation from = origin.isValid() ? origin : currentLocation();
+	if (from.isValid() && from != target && (m_back.isEmpty() || m_back.last() != from)) {
+		m_back << from;
+		while (m_back.size() > 100) {
+			m_back.removeFirst();
+		}
+	}
+	m_forward.clear();
+	updateNavigationActions();
+	// Last: going to an event opens its dialog and waits for it
+	goTo(target);
+}
+
+void MainWindow::navigateBack()
+{
+	if (!core().project() || QApplication::activeModalWidget()) {
+		return;
+	}
+	const NavLocation from = currentLocation();
+	while (!m_back.isEmpty()) {
+		const NavLocation location = m_back.takeLast();
+		if (location == from) {
+			continue;
+		}
+		if (from.isValid()) {
+			m_forward << from;
+		}
+		updateNavigationActions();
+		if (goTo(location)) {
+			return;
+		}
+		// Gone, e.g. the map was deleted
+		if (from.isValid()) {
+			m_forward.removeLast();
+		}
+	}
+	updateNavigationActions();
+}
+
+void MainWindow::navigateForward()
+{
+	if (!core().project() || QApplication::activeModalWidget()) {
+		return;
+	}
+	const NavLocation from = currentLocation();
+	while (!m_forward.isEmpty()) {
+		const NavLocation location = m_forward.takeLast();
+		if (location == from) {
+			continue;
+		}
+		if (from.isValid()) {
+			m_back << from;
+		}
+		updateNavigationActions();
+		if (goTo(location)) {
+			return;
+		}
+		if (from.isValid()) {
+			m_back.removeLast();
+		}
+	}
+	updateNavigationActions();
+}
+
+bool MainWindow::goTo(const NavLocation& location)
+{
+	using Kind = NavLocation::Kind;
+	if (!core().project()) {
+		return false;
+	}
+
+	switch (location.kind) {
+		case Kind::Map:
+			return openMapAt(location.map_id, location.x, location.y);
+		case Kind::MapEvent: {
+			if (!core().project()->projectData().isEditableMap(location.map_id) || !m_treeItems.contains(location.map_id)) {
+				return false;
+			}
+			openScene(location.map_id);
+			auto* scene = currentScene();
+			if (!scene || scene->id() != location.map_id) {
+				return false;
+			}
+			ui->treeMap->setCurrentItem(m_treeItems[location.map_id]);
+			const auto& events = scene->map().events;
+			auto ev = std::find_if(events.begin(), events.end(), [&](const auto& e) { return e.ID == location.id; });
+			if (ev == events.end()) {
+				return false;
+			}
+			selectTile(ev->x, ev->y);
+			scene->centerOnTile(ev->x, ev->y);
+			if (location.page > 0) {
+				scene->editEvent(location.id, location.page, location.line);
+			}
+			return true;
+		}
+		case Kind::CommonEvent:
+			execDatabase([&location](DatabaseDialog& dialog) {
+				dialog.showCommonEvent(location.id, location.line);
+			});
+			return true;
+		case Kind::Troop:
+			execDatabase([&location](DatabaseDialog& dialog) {
+				dialog.showTroop(location.id, location.page, location.line);
+			});
+			return true;
+		case Kind::None:
+			break;
+	}
+	return false;
 }
 
 void MainWindow::openScene(int mapID)
@@ -1750,6 +1899,10 @@ void MainWindow::refreshIcons() {
 	set(ui->actionJukebox, "audio");
 	set(ui->actionResourceManager, "resources");
 	set(ui->actionSearch, "edit-find");
+	if (m_actionBack) {
+		set(m_actionBack, "go-previous");
+		set(m_actionForward, "go-next");
+	}
 
 	// Other
 	set(ui->actionGameDiskCreate, "gamedisk-create");

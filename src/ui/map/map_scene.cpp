@@ -38,6 +38,8 @@
 #include "ui/other/run_game_dialog.h"
 #include "ui/maptree/map_properties_dialog.h"
 #include "ui/main_window.h"
+#include "ui/other/project_search.h"
+#include "model/event_references.h"
 #include "undo_draw.h"
 #include "undo_event.h"
 #include <lcf/lmu/reader.h>
@@ -478,7 +480,8 @@ void MapScene::on_actionNewEvent()
 	event.y = cur_y;
 	event.pages.push_back(lcf::rpg::EventPage());
 
-	int result = EventDialog::edit(m_view, event, m_project, EventText::mapEventLocation(m_project, this->id(), event));
+	int result = EventDialog::edit(m_view, event, m_project, EventText::mapEventLocation(m_project, this->id(), event),
+		0, 0, this->id());
 	if (result != QDialogButtonBox::Cancel)
 	{
 		m_map->events.push_back(event);
@@ -508,13 +511,91 @@ void MapScene::editEvent(int event_id, int page, int line) {
 		}
 		lcf::rpg::Event backup = ev;
 		int result = EventDialog::edit(m_view, ev, m_project, EventText::mapEventLocation(m_project, id(), ev),
-			page, line);
+			page, line, id());
 		if (result != QDialogButtonBox::Cancel) {
 			m_undoStack->push(new UndoEvent(backup, this));
 			emit mapChanged();
 		}
 		redrawMap();
 		return;
+	}
+}
+
+QPoint MapScene::locationTile() const {
+	if (m_selectionTile->isVisible()) {
+		const QRectF rect = m_selectionTile->rect();
+		return QPoint(static_cast<int>(rect.x()) / core().tileSize(), static_cast<int>(rect.y()) / core().tileSize());
+	}
+	const QPointF center = m_view->mapToScene(m_view->viewport()->rect().center());
+	return QPoint(std::clamp(static_cast<int>(center.x() / s_tileSize), 0, std::max(m_map->width - 1, 0)),
+		std::clamp(static_cast<int>(center.y() / s_tileSize), 0, std::max(m_map->height - 1, 0)));
+}
+
+void MapScene::addTeleportActions(const lcf::rpg::Event& event) {
+	auto* main_window = MainWindow::instance();
+	if (!main_window) {
+		return;
+	}
+
+	// Each destination once, with the pages that go there. Scanning the
+	// commands of an event takes about a microsecond, no need to cache it.
+	struct Entry {
+		EventReferences::Destination destination;
+		QList<int> pages;
+	};
+	std::vector<Entry> entries;
+	for (size_t page = 0; page < event.pages.size(); ++page) {
+		for (const auto& cmd : event.pages[page].event_commands) {
+			const auto destination = EventReferences::destination(cmd);
+			if (!destination || !m_project.isEditableMap(destination->map_id)) {
+				continue;
+			}
+			auto it = std::find_if(entries.begin(), entries.end(), [&](const Entry& e) { return e.destination == *destination; });
+			if (it == entries.end()) {
+				entries.push_back({ *destination, {} });
+				it = entries.end() - 1;
+			}
+			if (!it->pages.contains(static_cast<int>(page) + 1)) {
+				it->pages << static_cast<int>(page) + 1;
+			}
+		}
+	}
+	if (entries.empty()) {
+		return;
+	}
+
+	// A few go in the menu itself, more in a submenu
+	QMenu* menu = m_eventMenu;
+	m_teleportActions << m_eventMenu->addSeparator();
+	if (entries.size() > 4) {
+		auto* submenu = new QMenu(tr("Teleports (%1)").arg(entries.size()), m_eventMenu);
+		m_teleportActions << m_eventMenu->addMenu(submenu);
+		// The submenu goes with its action
+		connect(m_teleportActions.back(), &QObject::destroyed, submenu, &QObject::deleteLater);
+		menu = submenu;
+	}
+
+	const NavLocation origin = NavLocation::map(id(), event.x, event.y);
+	for (const auto& entry : entries) {
+		const auto& d = entry.destination;
+		QStringList pages;
+		for (int page : entry.pages) {
+			pages << QString::number(page);
+		}
+		QString text = tr("Go to %1 (%2, %3)")
+			.arg(ProjectSearch::targetName(m_project, EventReferences::Kind::Map, d.map_id))
+			.arg(d.x).arg(d.y);
+		if (event.pages.size() > 1) {
+			// After a tab, the text is aligned to the right like a shortcut
+			text += '\t' + (entry.pages.size() == 1 ? tr("Page %1") : tr("Pages %1")).arg(pages.join(", "));
+		}
+		auto* action = menu->addAction(text);
+		connect(action, &QAction::triggered, main_window, [main_window, d, origin] {
+			main_window->navigate(NavLocation::map(d.map_id, d.x, d.y), origin);
+		});
+		if (menu == m_eventMenu) {
+			m_teleportActions << action;
+		}
 	}
 }
 
@@ -633,6 +714,12 @@ void MapScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 			m_eventMenu->actions()[7]->setEnabled(getEventAt(cur_x, cur_y));
 			m_copyEventReferenceAction->setEnabled(getEventAt(cur_x, cur_y));
 			m_copyEventAsTextAction->setEnabled(getEventAt(cur_x, cur_y));
+
+			qDeleteAll(m_teleportActions);
+			m_teleportActions.clear();
+			if (const auto* ev = getEventAt(cur_x, cur_y)) {
+				addTeleportActions(*ev);
+			}
 
 			lst_x = cur_x;
 			lst_y = cur_y;

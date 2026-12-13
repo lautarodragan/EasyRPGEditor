@@ -40,7 +40,13 @@ public:
 	 * page, line: 1-based, the command to select when not 0
 	 */
 	static int edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& project, const QString& location = {},
-		int page = 0, int line = 0);
+		int page = 0, int line = 0, int map_id = 0);
+
+	/**
+	 * Closes the dialog to go somewhere else, asks first whether to apply
+	 * the changes. False when the user cancels.
+	 */
+	bool closeForNavigation();
 
 	static bool equalEvents(const lcf::rpg::Event &e1,
 							const lcf::rpg::Event &e2);
@@ -69,6 +75,8 @@ private:
 	int lst_result;
 	ProjectData& m_project;
 	QString m_location;
+	/** The map of the event, for Back after "Go to Map" */
+	int m_map_id = 0;
 	lcf::rpg::EventPage event_page_clipboard;
 
 	void refreshEventPageTabs();

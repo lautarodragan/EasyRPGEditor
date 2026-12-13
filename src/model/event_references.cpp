@@ -320,3 +320,27 @@ QString accessName(Access access) {
 }
 
 } // namespace EventReferences
+
+std::optional<EventReferences::Destination> EventReferences::destination(const lcf::rpg::EventCommand& cmd) {
+	using Cmd = lcf::rpg::EventCommand::Code;
+	auto p = [&cmd](size_t i) { return i < cmd.parameters.size() ? cmd.parameters[i] : 0; };
+	switch (static_cast<Cmd>(cmd.code)) {
+		case Cmd::Teleport:
+		case Cmd::EscapeTarget:
+			return Destination{p(0), p(1), p(2)};
+		case Cmd::SetVehicleLocation:
+			// 1: the location comes from variables
+			if (p(1) == 0) {
+				return Destination{p(2), p(3), p(4)};
+			}
+			return std::nullopt;
+		case Cmd::TeleportTargets:
+			// 1: removes the target
+			if (p(0) == 0) {
+				return Destination{p(1), p(2), p(3)};
+			}
+			return std::nullopt;
+		default:
+			return std::nullopt;
+	}
+}

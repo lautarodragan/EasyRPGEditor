@@ -30,6 +30,7 @@
 #include "ui/other/search_dialog.h"
 #include "ui/map/map_scene.h"
 #include "ui/common/palette_scene.h"
+#include "ui/nav_location.h"
 
 namespace Ui {
 class MainWindow;
@@ -61,6 +62,15 @@ public:
 	bool openMapAt(int map_id, int x, int y);
 	/** Opens the map event, common event, troop or database entry of the result */
 	void openSearchResult(const ProjectSearch::Result& result);
+
+	/**
+	 * Goes to target and remembers where the editor was for Back: origin, or
+	 * the open map when origin is not valid. Call it once the dialogs are closed.
+	 */
+	void navigate(const NavLocation& target, const NavLocation& origin = {});
+	/** Back (Alt+Left) and Forward (Alt+Right) */
+	void navigateBack();
+	void navigateForward();
 
 private slots:
 	void update_actions();
@@ -179,6 +189,12 @@ private:
 	void removeView(int id);
 	void removeMap(const int id);
 	bool convertXYZtoPNG(QFile &xyz_file, QString out_path);
+	void setupNavigation();
+	/** The open map and its selected tile */
+	NavLocation currentLocation();
+	/** Shows the location, false when it's gone (e.g. a deleted map) */
+	bool goTo(const NavLocation& location);
+	void updateNavigationActions();
 
 	Ui::MainWindow *ui;
 	ResourceManagerDialog *dlg_resource;
@@ -194,6 +210,10 @@ private:
 	QLineEdit* m_mapFilter = nullptr;
 	/** Expanded state of the map tree before filtering, restored afterwards */
 	QHash<QTreeWidgetItem*, bool> m_mapTreeExpanded;
+	QList<NavLocation> m_back;
+	QList<NavLocation> m_forward;
+	QAction* m_actionBack = nullptr;
+	QAction* m_actionForward = nullptr;
 };
 
 

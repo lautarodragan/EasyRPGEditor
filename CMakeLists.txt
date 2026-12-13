@@ -417,6 +417,7 @@ set(EDITOR_SOURCES
 	src/ui/main_window.cpp
 	src/ui/main_window.h
 	src/ui/main_window.ui
+	src/ui/nav_location.h
 	src/ui/map/map_scene.cpp
 	src/ui/map/map_scene.h
 	src/ui/map/undo_draw.cpp

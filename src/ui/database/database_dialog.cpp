@@ -18,6 +18,7 @@
 #include "core.h"
 #include "database_dialog.h"
 #include "ui_database_dialog.h"
+#include <QMessageBox>
 #include <QPushButton>
 #include <QInputDialog>
 #include <QDialogButtonBox>
@@ -158,6 +159,29 @@ void DatabaseDialog::on_tabOld_Pages_currentChanged(int index)
 void DatabaseDialog::on_toolSwitchStyle_clicked(bool checked)
 {
 	ui->stackedStyle->setCurrentIndex(static_cast<int>(checked));
+}
+
+bool DatabaseDialog::closeForNavigation()
+{
+	if (m_projectDataCopy.database() == m_project.database()) {
+		reject();
+		return true;
+	}
+	QMessageBox box(QMessageBox::Question, tr("Database changes"),
+		tr("The database has changes. Apply them before leaving?"),
+		QMessageBox::Apply | QMessageBox::Discard | QMessageBox::Cancel, this);
+	box.setDefaultButton(QMessageBox::Apply);
+	switch (box.exec()) {
+		case QMessageBox::Apply:
+			// Saves like OK does
+			ui->buttonBox->button(QDialogButtonBox::Ok)->click();
+			return true;
+		case QMessageBox::Discard:
+			reject();
+			return true;
+		default:
+			return false;
+	}
 }
 
 void DatabaseDialog::on_buttonBox_clicked(QAbstractButton *button)

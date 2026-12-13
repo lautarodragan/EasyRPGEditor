@@ -47,6 +47,12 @@ public:
 	 */
 	MapLocationDialog(ProjectData& project, int map_id, int x, int y, bool allow_map_change, QWidget* parent = nullptr);
 
+	/**
+	 * Only shows the location (no picking), with Close and "Go to Map".
+	 * exec() returns Accepted for "Go to Map".
+	 */
+	void setPreview();
+
 	int mapId() const { return m_map_id; }
 	int x() const { return m_x; }
 	int y() const { return m_y; }
@@ -68,6 +74,7 @@ private:
 	int m_y = 0;
 	int m_width = 0;
 	int m_height = 0;
+	bool m_preview = false;
 
 	QTreeWidget* m_tree = nullptr;
 	QGraphicsView* m_view = nullptr;

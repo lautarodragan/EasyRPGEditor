@@ -21,6 +21,7 @@
 #include <lcf/rpg/commonevent.h>
 #include <lcf/rpg/trooppage.h>
 #include <lcf/rpg/eventpage.h>
+#include "ui/nav_location.h"
 
 class ProjectData;
 class QMenu;
@@ -40,7 +41,7 @@ public:
 	 * Where the commands are, used by "Copy Reference",
 	 * e.g. Map 0028 "Castle", event 0012 "Guard" at (14, 7), page 2
 	 */
-	void setContext(const QString& context);
+	void setContext(const QString& context, const NavLocation& origin = {});
 
 	/**
 	 * Opens the editor of every command and accepts it without changes,
@@ -76,8 +77,13 @@ private:
 	/** "Find Usages of ..." for the switches, variables, etc. of the command */
 	void addFindUsagesMenu(QMenu& menu, QTreeWidgetItem* item);
 	/** "Open Map [0028: Castle] at (5, 7)" for teleports and other commands with a destination */
+	/** Peek and Go to the destination of a teleport */
 	void addOpenMapAction(QMenu& menu, QTreeWidgetItem* item);
+	/** Closes the dialog (asks about the changes) and goes to the map */
+	void goToMap(const NavLocation& target, const NavLocation& origin);
 	QString m_context;
+	/** Where the commands are, for Back after "Go to Map", line is set then */
+	NavLocation m_origin;
 
 	/** Result of openEditor for commands without an editor */
 	static constexpr int NoEditor = -1;

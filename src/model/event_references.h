@@ -18,6 +18,7 @@
 #pragma once
 
 #include <QString>
+#include <optional>
 #include <vector>
 #include <lcf/rpg/eventcommand.h>
 #include <lcf/rpg/eventpagecondition.h>
@@ -68,4 +69,19 @@ namespace EventReferences {
 
 	/** e.g. "Read", "Write" */
 	QString accessName(Access access);
+
+	struct Destination {
+		int map_id;
+		int x;
+		int y;
+
+		bool operator==(const Destination&) const = default;
+	};
+
+	/**
+	 * The fixed location a command sends the party (or a vehicle) to:
+	 * Teleport, Escape Target, Teleport Targets (add) and Set Vehicle Location
+	 * when the location doesn't come from variables.
+	 */
+	std::optional<Destination> destination(const lcf::rpg::EventCommand& command);
 }

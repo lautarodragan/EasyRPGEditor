@@ -18,6 +18,7 @@
 #include "event_dialog.h"
 #include "ui_event_dialog.h"
 #include <QFileDialog>
+#include <QMessageBox>
 #include <QSettings>
 #include "event_page_widget.h"
 #include "core.h"
@@ -47,11 +48,12 @@ EventDialog::~EventDialog()
 }
 
 int EventDialog::edit(QWidget *parent, lcf::rpg::Event& event, ProjectData& project, const QString& location,
-		int page, int line)
+		int page, int line, int map_id)
 {
 	// FIXME: Use WidgetAsDialogWrapper instead of this function
 	EventDialog dlg(project, parent);
 	dlg.m_location = location;
+	dlg.m_map_id = map_id;
 	dlg.setEvent(event);
 	if (page > 0 && page <= dlg.ui->tabEventPages->count()) {
 		dlg.ui->tabEventPages->setCurrentIndex(page - 1);
@@ -169,6 +171,34 @@ void EventDialog::ok()
 		lst_result = QDialogButtonBox::Ok;
 }
 
+bool EventDialog::closeForNavigation()
+{
+	lcf::rpg::Event current = m_event;
+	current.name = ToDBString(ui->lineName->text());
+	const lcf::rpg::Event& saved = lst_result == QDialogButtonBox::Apply ? a_event : r_event;
+	if (equalEvents(current, saved)) {
+		// Keeps what was applied
+		reject();
+		return true;
+	}
+
+	QMessageBox box(QMessageBox::Question, tr("Event changes"),
+		tr("%1 has changes. Apply them before leaving?").arg(windowTitle()),
+		QMessageBox::Apply | QMessageBox::Discard | QMessageBox::Cancel, this);
+	box.setDefaultButton(QMessageBox::Apply);
+	switch (box.exec()) {
+		case QMessageBox::Apply:
+			ok();
+			accept();
+			return true;
+		case QMessageBox::Discard:
+			reject();
+			return true;
+		default:
+			return false;
+	}
+}
+
 void EventDialog::on_pushNewPage_clicked() {
 	int cur_index = ui->tabEventPages->currentIndex();
 	m_event.pages.insert(m_event.pages.begin() + cur_index + 1, lcf::rpg::EventPage());
@@ -202,7 +232,11 @@ void EventDialog::refreshEventPageTabs() {
 		EventPageWidget *tab = new EventPageWidget(m_project, this);
 		tab->setEventPage(&(m_event.pages[i]));
 		if (!m_location.isEmpty()) {
-			tab->setContext(tr("%1, page %2").arg(m_location).arg(i + 1));
+			NavLocation origin;
+			if (m_map_id > 0) {
+				origin = { NavLocation::Kind::MapEvent, m_map_id, m_event.x, m_event.y, m_event.ID, static_cast<int>(i) + 1, 0 };
+			}
+			tab->setContext(tr("%1, page %2").arg(m_location).arg(i + 1), origin);
 		}
 		ui->tabEventPages->addTab(tab,QString::number(i+1));
 	}

@@ -165,6 +165,15 @@ MapLocationDialog::MapLocationDialog(ProjectData& project, int map_id, int x, in
 	showMap(map_id);
 }
 
+void MapLocationDialog::setPreview() {
+	m_preview = true;
+	m_tree->hide();
+	m_buttons->setStandardButtons(QDialogButtonBox::Close);
+	auto* go = m_buttons->addButton(tr("Go to Map"), QDialogButtonBox::AcceptRole);
+	go->setDefault(true);
+	updateLabel();
+}
+
 void MapLocationDialog::buildTree() {
 	const auto& tree_map = m_project.treeMap();
 
@@ -261,7 +270,10 @@ void MapLocationDialog::updateLabel() {
 		.arg(name)
 		.arg(m_x, 3, 10, QChar('0'))
 		.arg(m_y, 3, 10, QChar('0')));
-	m_buttons->button(QDialogButtonBox::Ok)->setEnabled(m_map_id != 0);
+	setWindowTitle(m_preview ? tr("Peek: %1").arg(m_label->text()) : tr("Location"));
+	if (auto* ok = m_buttons->button(QDialogButtonBox::Ok)) {
+		ok->setEnabled(m_map_id != 0);
+	}
 }
 
 void MapLocationDialog::showEvent(QShowEvent* event) {
@@ -271,7 +283,7 @@ void MapLocationDialog::showEvent(QShowEvent* event) {
 }
 
 bool MapLocationDialog::eventFilter(QObject* watched, QEvent* event) {
-	if (watched == m_view->viewport()
+	if (watched == m_view->viewport() && !m_preview
 		&& (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
 		auto* mouse = static_cast<QMouseEvent*>(event);
 		if (mouse->button() == Qt::LeftButton && m_width > 0) {

@@ -27,6 +27,9 @@
 #include "model/event_references.h"
 #include "ui/main_window.h"
 #include "ui/other/project_search.h"
+#include "ui/common/map_location_dialog.h"
+#include "ui/event/event_dialog.h"
+#include "ui/database/database_dialog.h"
 #include <QClipboard>
 #include <QGuiApplication>
 #include <iostream>
@@ -69,8 +72,9 @@ void EventCommandsWidget::setData(ProjectData& project, lcf::rpg::EventPage* eve
 	setDataInternal(project, event);
 }
 
-void EventCommandsWidget::setContext(const QString& context) {
+void EventCommandsWidget::setContext(const QString& context, const NavLocation& origin) {
 	m_context = context;
+	m_origin = origin;
 }
 
 void EventCommandsWidget::copyReference(QTreeWidgetItem* item) {
@@ -731,54 +735,62 @@ QStringList EventCommandsWidget::checkEditorsRoundTrip(int& opened, QStringList&
 	return changed;
 }
 
-namespace {
-	struct MapTarget {
-		int map_id;
-		int x;
-		int y;
-	};
-
-	/** The destination of a teleport, a vehicle placed on a fixed map, a teleport or escape target */
-	std::optional<MapTarget> mapTarget(const lcf::rpg::EventCommand& cmd) {
-		using Cmd = lcf::rpg::EventCommand::Code;
-		auto p = [&cmd](size_t i) { return i < cmd.parameters.size() ? cmd.parameters[i] : 0; };
-		switch (static_cast<Cmd>(cmd.code)) {
-			case Cmd::Teleport:
-			case Cmd::EscapeTarget:
-				return MapTarget{p(0), p(1), p(2)};
-			case Cmd::SetVehicleLocation:
-				// 1: the location comes from variables
-				if (p(1) == 0) {
-					return MapTarget{p(2), p(3), p(4)};
-				}
-				return std::nullopt;
-			case Cmd::TeleportTargets:
-				// 1: removes the target
-				if (p(0) == 0) {
-					return MapTarget{p(1), p(2), p(3)};
-				}
-				return std::nullopt;
-			default:
-				return std::nullopt;
-		}
-	}
-}
-
 void EventCommandsWidget::addOpenMapAction(QMenu& menu, QTreeWidgetItem* item) {
 	auto* main_window = MainWindow::instance();
 	const int index = item->text(1).toInt();
 	if (!main_window || !m_project || !m_commands || index < 0 || index >= static_cast<int>(m_commands->size())) {
 		return;
 	}
-	const auto target = mapTarget((*m_commands)[index]);
-	if (!target || !m_project->isEditableMap(target->map_id)) {
+	const auto destination = EventReferences::destination((*m_commands)[index]);
+	if (!destination || !m_project->isEditableMap(destination->map_id)) {
 		return;
 	}
-	const QString name = ProjectSearch::targetName(*m_project, EventReferences::Kind::Map, target->map_id);
-	auto* action = menu.addAction(tr("Open %1 at (%2, %3)").arg(name).arg(target->x).arg(target->y));
-	action->setToolTip(tr("Opens the destination map in the editor, behind this dialog"));
-	connect(action, &QAction::triggered, main_window, [main_window, target = *target] {
-		main_window->openMapAt(target.map_id, target.x, target.y);
+	const NavLocation target = NavLocation::map(destination->map_id, destination->x, destination->y);
+	NavLocation origin = m_origin;
+	if (origin.isValid()) {
+		origin.line = index + 1;
+	}
+	const QString where = tr("%1 (%2, %3)")
+		.arg(ProjectSearch::targetName(*m_project, EventReferences::Kind::Map, target.map_id))
+		.arg(target.x).arg(target.y);
+
+	auto* peek = menu.addAction(tr("Peek %1").arg(where));
+	peek->setToolTip(tr("Shows the destination on top of this dialog"));
+	connect(peek, &QAction::triggered, this, [this, target, origin] {
+		MapLocationDialog dialog(*m_project, target.map_id, target.x, target.y, false, this);
+		dialog.setPreview();
+		if (dialog.exec() == QDialog::Accepted) {
+			goToMap(target, origin);
+		}
+	});
+
+	auto* go = menu.addAction(tr("Go to %1").arg(where));
+	go->setToolTip(tr("Closes this dialog and opens the destination in the map editor, Alt+Left comes back"));
+	connect(go, &QAction::triggered, this, [this, target, origin] {
+		goToMap(target, origin);
+	});
+}
+
+void EventCommandsWidget::goToMap(const NavLocation& target, const NavLocation& origin) {
+	auto* main_window = MainWindow::instance();
+	if (!main_window) {
+		return;
+	}
+	QWidget* dialog = window();
+	if (auto* event_dialog = qobject_cast<EventDialog*>(dialog)) {
+		if (!event_dialog->closeForNavigation()) {
+			return;
+		}
+	} else if (auto* database_dialog = qobject_cast<DatabaseDialog*>(dialog)) {
+		if (!database_dialog->closeForNavigation()) {
+			return;
+		}
+	} else {
+		return;
+	}
+	// Once the dialog is gone, it's waited for by exec()
+	QTimer::singleShot(0, main_window, [main_window, target, origin] {
+		main_window->navigate(target, origin);
 	});
 }
 

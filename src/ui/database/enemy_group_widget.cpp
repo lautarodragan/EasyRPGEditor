@@ -40,7 +40,8 @@ void EnemyGroupWidget::setData(lcf::rpg::Troop* troop) {
 	for (auto& page : troop->pages) {
 		auto* tab = new BattlePageWidget(this);
 		tab->setEventPage(m_project, &page);
-		tab->setContext(tr("%1, page %2").arg(EventText::troopLocation(*troop)).arg(page.ID));
+		const NavLocation origin{ NavLocation::Kind::Troop, 0, 0, 0, troop->ID, ui->tabCommands->count() + 1 };
+		tab->setContext(tr("%1, page %2").arg(EventText::troopLocation(*troop)).arg(page.ID), origin);
 		ui->tabCommands->addTab(tab, QString::number(page.ID));
 	}
 
