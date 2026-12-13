@@ -42,11 +42,17 @@ class SearchDialog : public QDialog
 	Q_OBJECT
 
 public:
-	SearchDialog(ProjectData& project, MainWindow& main_window, QWidget *parent = nullptr);
+	/**
+	 * embedded: in the search panel of the main window (a dock), the
+	 * inputs in one row. Else a window, e.g. on top of a dialog.
+	 */
+	SearchDialog(ProjectData& project, MainWindow& main_window, QWidget *parent = nullptr, bool embedded = false);
 	~SearchDialog() override;
 
 	/** Searches the whole project for the uses of the switch, variable, etc. */
 	void findUsages(EventReferences::Kind kind, int id);
+	/** Focuses the text or the target to search for */
+	void focusInput();
 
 protected:
 	void showEvent(QShowEvent* event) override;
@@ -93,6 +99,7 @@ private:
 
 	ProjectData& m_project;
 	MainWindow& m_mainWindow;
+	bool m_embedded = false;
 
 	QComboBox* m_type;
 	QComboBox* m_target;

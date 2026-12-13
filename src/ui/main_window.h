@@ -79,6 +79,11 @@ public:
 	void navigateBack();
 	void navigateForward();
 
+	/** Shows the search panel (a dock under the map) */
+	void showSearchPanel();
+	/** Focuses the map view, e.g. on Escape in a panel */
+	void focusMap();
+
 private slots:
 	void update_actions();
 
@@ -199,6 +204,7 @@ private:
 	void setupNavigation();
 	/** The events panel, one page per open map */
 	void setupEventsPanel();
+	void setupSearchPanel();
 	EventsPanel* eventsPanel(int map_id) const { return m_eventPanels.value(map_id); }
 	/** The open map and its selected tile */
 	NavLocation currentLocation();
@@ -221,6 +227,7 @@ private:
 	/** Expanded state of the map tree before filtering, restored afterwards */
 	QHash<QTreeWidgetItem*, bool> m_mapTreeExpanded;
 	QDockWidget* m_eventsDock = nullptr;
+	QDockWidget* m_searchDock = nullptr;
 	QStackedWidget* m_eventsStack = nullptr;
 	QWidget* m_noEvents = nullptr;
 	QMap<int, EventsPanel*> m_eventPanels;

@@ -56,11 +56,15 @@ namespace {
 	}
 }
 
-SearchDialog::SearchDialog(ProjectData& project, MainWindow& main_window, QWidget *parent) :
-	QDialog(parent), m_project(project), m_mainWindow(main_window)
+SearchDialog::SearchDialog(ProjectData& project, MainWindow& main_window, QWidget *parent, bool embedded) :
+	QDialog(parent), m_project(project), m_mainWindow(main_window), m_embedded(embedded)
 {
 	setWindowTitle(tr("Search"));
-	resize(900, 560);
+	if (m_embedded) {
+		setWindowFlags(Qt::Widget);
+	} else {
+		resize(900, 560);
+	}
 
 	m_type = new QComboBox(this);
 	m_type->addItem(tr("Switch"), TypeSwitch);
@@ -97,20 +101,39 @@ SearchDialog::SearchDialog(ProjectData& project, MainWindow& main_window, QWidge
 	m_searchButton = new QPushButton(tr("&Search"), this);
 	m_searchButton->setDefault(true);
 
-	auto* targetLayout = new QHBoxLayout;
-	targetLayout->addWidget(m_target, 1);
-	targetLayout->addWidget(m_text, 1);
-
-	auto* form = new QFormLayout;
-	form->addRow(tr("Search for:"), m_type);
-	form->addRow(tr("Find:"), targetLayout);
 	m_accessLabel = new QLabel(tr("Use:"), this);
-	form->addRow(m_accessLabel, m_access);
-	form->addRow(tr("Scope:"), m_scope);
-
 	auto* top = new QHBoxLayout;
-	top->addLayout(form, 1);
-	top->addWidget(m_searchButton, 0, Qt::AlignBottom);
+	if (m_embedded) {
+		// One row, the panel is short
+		// Narrow enough for the side panels, the combo popups show the whole text
+		for (auto [combo, length] : { std::pair{ m_type, 12 }, { m_target, 14 }, { m_access, 8 }, { m_scope, 10 } }) {
+			combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+			combo->setMinimumContentsLength(length);
+		}
+		m_text->setMinimumWidth(120);
+		top->addWidget(new QLabel(tr("Search for:"), this));
+		top->addWidget(m_type);
+		top->addWidget(m_target, 2);
+		top->addWidget(m_text, 2);
+		top->addWidget(m_accessLabel);
+		top->addWidget(m_access);
+		top->addWidget(new QLabel(tr("In:"), this));
+		top->addWidget(m_scope);
+		top->addWidget(m_searchButton);
+	} else {
+		auto* targetLayout = new QHBoxLayout;
+		targetLayout->addWidget(m_target, 1);
+		targetLayout->addWidget(m_text, 1);
+
+		auto* form = new QFormLayout;
+		form->addRow(tr("Search for:"), m_type);
+		form->addRow(tr("Find:"), targetLayout);
+		form->addRow(m_accessLabel, m_access);
+		form->addRow(tr("Scope:"), m_scope);
+
+		top->addLayout(form, 1);
+		top->addWidget(m_searchButton, 0, Qt::AlignBottom);
+	}
 
 	m_results = new QTreeWidget(this);
 	m_results->setRootIsDecorated(false);
@@ -125,6 +148,9 @@ SearchDialog::SearchDialog(ProjectData& project, MainWindow& main_window, QWidge
 	m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
 	auto* layout = new QVBoxLayout(this);
+	if (m_embedded) {
+		layout->setContentsMargins(4, 2, 4, 2);
+	}
 	layout->addLayout(top);
 	layout->addWidget(m_results, 1);
 	layout->addWidget(m_status);
@@ -146,12 +172,25 @@ SearchDialog::SearchDialog(ProjectData& project, MainWindow& main_window, QWidge
 	updateInputs();
 }
 
+void SearchDialog::focusInput() {
+	QWidget* input = m_text->isVisible() ? static_cast<QWidget*>(m_text) : static_cast<QWidget*>(m_target);
+	input->setFocus(Qt::ShortcutFocusReason);
+	if (input == m_text) {
+		m_text->selectAll();
+	} else if (m_target->lineEdit()) {
+		m_target->lineEdit()->selectAll();
+	}
+}
+
 SearchDialog::~SearchDialog() {
 	cancelSearch();
 }
 
 void SearchDialog::hideEvent(QHideEvent* event) {
-	cancelSearch();
+	// The panel is hidden e.g. behind another tab of its dock, it goes on
+	if (!m_embedded) {
+		cancelSearch();
+	}
 	QDialog::hideEvent(event);
 }
 
@@ -173,6 +212,11 @@ void SearchDialog::keyPressEvent(QKeyEvent* event) {
 		} else if (!m_searching) {
 			search();
 		}
+		return;
+	}
+	if (m_embedded && event->key() == Qt::Key_Escape) {
+		// Back to the map, the panel stays
+		m_mainWindow.focusMap();
 		return;
 	}
 	QDialog::keyPressEvent(event);
@@ -276,9 +320,13 @@ void SearchDialog::findUsages(Kind kind, int id) {
 	m_scope->setCurrentIndex(m_scope->findData(ScopeProject));
 	cancelSearch();
 
-	show();
-	raise();
-	activateWindow();
+	if (m_embedded) {
+		m_mainWindow.showSearchPanel();
+	} else {
+		show();
+		raise();
+		activateWindow();
+	}
 	search();
 }
 

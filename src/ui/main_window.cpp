@@ -140,6 +140,7 @@ MainWindow::MainWindow(QWidget *parent) :
 	setupMapTreeMenu();
 	setupNavigation();
 	setupEventsPanel();
+	setupSearchPanel();
 	//Create dialogs
 	dlg_resource = new ResourceManagerDialog(this);
 	dlg_resource->setModal(true);
@@ -210,7 +211,8 @@ void MainWindow::LoadProject(QString foldername)
 	core().project() = prj;
 
 	delete searchdialog;
-	searchdialog = new SearchDialog(core().project()->projectData(), *this, this);
+	searchdialog = new SearchDialog(core().project()->projectData(), *this, m_searchDock, true);
+	m_searchDock->setWidget(searchdialog);
 
 	//m_projSett = new QSettings(core().project()->findFile(ROOT, EASY_CFG), QSettings::IniFormat, this);
 	//QString title = m_projSett->value(GAMETITLE, tr("Untitled")).toString();
@@ -1427,9 +1429,24 @@ void MainWindow::on_actionMapProperties_triggered()
 
 void MainWindow::on_actionSearch_triggered()
 {
-	searchdialog->show();
-	searchdialog->raise();
-	searchdialog->activateWindow();
+	if (!searchdialog) {
+		return;
+	}
+	showSearchPanel();
+	searchdialog->focusInput();
+}
+
+void MainWindow::showSearchPanel()
+{
+	m_searchDock->show();
+	m_searchDock->raise();
+}
+
+void MainWindow::focusMap()
+{
+	if (QGraphicsView* view = qobject_cast<QGraphicsView*>(ui->tabMap->currentWidget())) {
+		view->setFocus(Qt::OtherFocusReason);
+	}
 }
 
 MainWindow* MainWindow::instance()
@@ -1448,7 +1465,8 @@ void MainWindow::findUsages(EventReferences::Kind kind, int id)
 	if (!core().project()) {
 		return;
 	}
-	// A dialog that is open blocks the other windows, the results go on top of it
+	// A dialog that is open blocks the other windows and the panel, the
+	// results go in a window on top of it
 	SearchDialog* dialog = searchdialog;
 	if (auto* modal = QApplication::activeModalWidget()) {
 		dialog = new SearchDialog(core().project()->projectData(), *this, modal);
@@ -1520,6 +1538,24 @@ void MainWindow::setupEventsPanel()
 	auto* toggle = m_eventsDock->toggleViewAction();
 	toggle->setText(tr("Events Panel"));
 	toggle->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+	ui->menuView->addAction(toggle);
+}
+
+void MainWindow::setupSearchPanel()
+{
+	m_searchDock = new QDockWidget(tr("Search"), this);
+	m_searchDock->setObjectName("dockSearch");
+	m_searchDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
+	// Under the map only, the side panels keep their height
+	setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+	setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
+	addDockWidget(Qt::BottomDockWidgetArea, m_searchDock);
+	resizeDocks({ m_searchDock }, { 260 }, Qt::Vertical);
+	m_searchDock->hide();
+
+	auto* toggle = m_searchDock->toggleViewAction();
+	toggle->setText(tr("Search Panel"));
+	ui->actionSearch->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
 	ui->menuView->addAction(toggle);
 }
 
