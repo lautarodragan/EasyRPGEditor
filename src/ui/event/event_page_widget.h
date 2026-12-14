@@ -18,6 +18,8 @@
 #pragma once
 
 #include <QWidget>
+#include <QHash>
+#include <QMargins>
 #include "ui/nav_location.h"
 #include <lcf/rpg/eventpage.h>
 #include <QGraphicsPixmapItem>
@@ -34,6 +36,41 @@ class ProjectData;
 namespace Ui {
 class QEventWidget;
 }
+
+/**
+ * The settings of a page, other than the commands, in two columns or, when
+ * narrower than that, one.
+ */
+class PageSettingsWidget : public QWidget
+{
+public:
+	struct Cell {
+		QWidget* widget = nullptr;
+		int row = 0;
+		int column = 0;
+		int rows = 1;
+		int columns = 1;
+	};
+	/** Cells as in the grid of two columns, read in rows for one */
+	explicit PageSettingsWidget(std::vector<Cell> cells);
+
+	QSize minimumSizeHint() const override;
+	bool eventFilter(QObject* watched, QEvent* event) override;
+	int oneColumnWidth() const;
+	int twoColumnsWidth() const;
+
+protected:
+	void resizeEvent(QResizeEvent* event) override;
+
+private:
+	void arrange(bool two_columns);
+
+	std::vector<Cell> m_cells;
+	bool m_twoColumns = true;
+	int m_twoColumnsWidth = 0;
+	/** Of the boxes in two columns, one column has none */
+	QHash<class QGroupBox*, QMargins> m_margins;
+};
 
 class EventPageWidget : public QWidget
 {
@@ -52,10 +89,13 @@ public:
 	void selectCommand(int index);
 
 	/**
-	 * For the events panel: wide, the usual layout. Narrow, a line that sums
-	 * the page settings up and unfolds them, the commands get the rest.
+	 * Wide, settings beside the commands. Narrow (events panel), a line that
+	 * sums the settings up and unfolds them above the commands.
 	 */
 	void setAdaptive();
+
+	/** How much taller the settings would show without scrolling */
+	int settingsHeightMissing() const;
 
 	/** Settings beside the commands (wide) or above them, folded (narrow) */
 	void setWideLayout(bool wide);
@@ -69,6 +109,7 @@ public:
 
 protected:
 	void resizeEvent(QResizeEvent* event) override;
+	void showEvent(QShowEvent* event) override;
 
 private slots:
 	void on_comboMoveType_currentIndexChanged(int index);
@@ -97,24 +138,16 @@ private:
 	void setExpanded(bool expanded);
 	void updateSummary();
 
-	struct Cell {
-		QWidget* widget = nullptr;
-		int row = 0;
-		int column = 0;
-		int rows = 1;
-		int columns = 1;
-	};
-	std::vector<Cell> m_cells;
-	Cell m_commandsCell;
+	/** Splitter sizes: the saved commands height, or two columns of settings */
+	void restoreSizes();
+
 	/** -1 until setAdaptive(), else 0 narrow, 1 wide */
 	int m_wideMode = -1;
 	bool m_expanded = false;
 	class QToolButton* m_summary = nullptr;
 	class QScrollArea* m_scroll = nullptr;
-	QWidget* m_settings = nullptr;
+	PageSettingsWidget* m_settings = nullptr;
 	class QSplitter* m_splitter = nullptr;
-	QWidget* m_wide = nullptr;
-	QScrollArea* m_wideScroll = nullptr;
 
 	Ui::QEventWidget *ui;
 	ProjectData& m_project;

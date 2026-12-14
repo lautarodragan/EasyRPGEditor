@@ -22,9 +22,18 @@
 #include "defines.h"
 #include "ui_event_page_widget.h"
 #include <QDialogButtonBox>
+#include <algorithm>
+#include <tuple>
 #include <QMessageBox>
 #include <QGridLayout>
+#include <QGroupBox>
+#include <QAbstractSpinBox>
+#include <QWheelEvent>
+#include "ui/common/rpg_combobox.h"
+#include <QComboBox>
+#include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -329,6 +338,121 @@ void EventPageWidget::setContext(const QString& context, const NavLocation& orig
 
 namespace {
 	const char* ExpandedKey = "EventsPanel/pageSettingsExpanded";
+	const char* CommandsHeightKey = "EventsPanel/commandsHeight";
+	/** Wider than the vertical scroll bar, else showing it switches back */
+	constexpr int ReflowMargin = 24;
+	/** Two columns only with some room to spare, else they are cramped */
+	constexpr int TwoColumnsSpare = 56;
+	/** One column: a box is a title over a line, no frame or background */
+	const char* SectionStyle =
+		"QGroupBox { border: none; border-top: 1px solid palette(mid); background: transparent;"
+		" margin: 0px; margin-top: 1.4em; padding: 0px; font-weight: bold; }"
+		"QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 0px; padding: 0px; }"
+		"QGroupBox > * { font-weight: normal; }";
+}
+
+PageSettingsWidget::PageSettingsWidget(std::vector<Cell> cells) : m_cells(std::move(cells)) {
+	std::stable_sort(m_cells.begin(), m_cells.end(), [](const Cell& a, const Cell& b) {
+		return std::tie(a.row, a.column) < std::tie(b.row, b.column);
+	});
+	for (const auto& cell : m_cells) {
+		cell.widget->setParent(this);
+		if (auto* box = qobject_cast<QGroupBox*>(cell.widget); box && box->layout()) {
+			m_margins[box] = box->layout()->contentsMargins();
+		}
+	}
+	// Else the longest name sets the width, wider than the events panel
+	for (auto* combo : findChildren<QComboBox*>()) {
+		combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		combo->setMinimumContentsLength(8);
+	}
+	for (auto* combo : findChildren<RpgComboBoxBase*>()) {
+		if (combo->layout()) {
+			combo->layout()->setContentsMargins(0, 0, 0, 0);
+		}
+	}
+	// The wheel scrolls the settings, it changes a value only once clicked
+	for (auto* widget : findChildren<QWidget*>()) {
+		if (qobject_cast<QComboBox*>(widget) || qobject_cast<QAbstractSpinBox*>(widget)) {
+			widget->setFocusPolicy(Qt::StrongFocus);
+			widget->installEventFilter(this);
+		}
+	}
+	for (auto* button : findChildren<QPushButton*>()) {
+		if (button->text() == "...") {
+			button->setMaximumWidth(button->fontMetrics().horizontalAdvance("...") + 24);
+		}
+	}
+	arrange(true);
+}
+
+int PageSettingsWidget::oneColumnWidth() const {
+	int width = 0;
+	for (const auto& cell : m_cells) {
+		const QWidget* w = cell.widget;
+		width = std::max(width, std::max(w->minimumSizeHint().width(), w->minimumWidth()));
+	}
+	return width;
+}
+
+int PageSettingsWidget::twoColumnsWidth() const {
+	return m_twoColumns ? layout()->minimumSize().width() : m_twoColumnsWidth;
+}
+
+bool PageSettingsWidget::eventFilter(QObject* watched, QEvent* event) {
+	if (event->type() == QEvent::Wheel && !static_cast<QWidget*>(watched)->hasFocus()) {
+		// To the viewport of the scroll area, if any
+		if (parentWidget()) {
+			QCoreApplication::sendEvent(parentWidget(), event);
+		}
+		return true;
+	}
+	return QWidget::eventFilter(watched, event);
+}
+
+QSize PageSettingsWidget::minimumSizeHint() const {
+	// Narrower than two columns it goes to one
+	QSize size = QWidget::minimumSizeHint();
+	size.setWidth(oneColumnWidth());
+	return size;
+}
+
+void PageSettingsWidget::resizeEvent(QResizeEvent* event) {
+	QWidget::resizeEvent(event);
+	if (m_twoColumns) {
+		m_twoColumnsWidth = layout()->minimumSize().width();
+		if (width() < m_twoColumnsWidth + TwoColumnsSpare) {
+			arrange(false);
+		}
+	} else if (width() >= m_twoColumnsWidth + TwoColumnsSpare + ReflowMargin) {
+		arrange(true);
+	}
+}
+
+void PageSettingsWidget::arrange(bool two_columns) {
+	m_twoColumns = two_columns;
+	// The widgets stay, children of this
+	delete layout();
+	auto* grid = new QGridLayout(this);
+	grid->setContentsMargins(0, 0, 0, 0);
+	for (int i = 0; i < static_cast<int>(m_cells.size()); ++i) {
+		const auto& cell = m_cells[i];
+		if (two_columns) {
+			grid->addWidget(cell.widget, cell.row, cell.column, cell.rows, cell.columns);
+		} else {
+			grid->addWidget(cell.widget, i, 0);
+		}
+	}
+	// One column, the boxes are just titled sections
+	for (auto it = m_margins.begin(); it != m_margins.end(); ++it) {
+		it.key()->setStyleSheet(two_columns ? QString() : QString(SectionStyle));
+		it.key()->layout()->setContentsMargins(two_columns ? it.value() : QMargins(0, 4, 0, 8));
+	}
+	// Extra height below, not inside the boxes
+	grid->setRowStretch(grid->rowCount(), 1);
+	if (two_columns) {
+		m_twoColumnsWidth = grid->minimumSize().width();
+	}
 }
 
 void EventPageWidget::setAdaptive() {
@@ -336,21 +460,23 @@ void EventPageWidget::setAdaptive() {
 	if (!grid || m_wideMode != -1) {
 		return;
 	}
+	std::vector<PageSettingsWidget::Cell> cells;
+	QWidget* commands = nullptr;
 	for (int i = 0; i < grid->count(); ++i) {
 		QWidget* widget = grid->itemAt(i)->widget();
 		if (!widget) {
 			continue;
 		}
-		Cell cell;
+		if (widget->isAncestorOf(ui->commands)) {
+			commands = widget;
+			continue;
+		}
+		PageSettingsWidget::Cell cell;
 		cell.widget = widget;
 		grid->getItemPosition(i, &cell.row, &cell.column, &cell.rows, &cell.columns);
-		if (widget->isAncestorOf(ui->commands)) {
-			m_commandsCell = cell;
-		} else {
-			m_cells.push_back(cell);
-		}
+		cells.push_back(cell);
 	}
-	if (!m_commandsCell.widget) {
+	if (!commands) {
 		return;
 	}
 	delete grid;
@@ -365,30 +491,26 @@ void EventPageWidget::setAdaptive() {
 	m_summary->setToolTip(tr("Conditions, graphic, trigger and movement of the page"));
 	connect(m_summary, &QToolButton::toggled, this, &EventPageWidget::setExpanded);
 
-	m_settings = new QWidget();
-	new QGridLayout(m_settings);
-	m_settings->layout()->setContentsMargins(0, 0, 0, 0);
+	m_settings = new PageSettingsWidget(std::move(cells));
 	m_scroll = new QScrollArea();
 	m_scroll->setWidget(m_settings);
 	m_scroll->setWidgetResizable(true);
 	m_scroll->setFrameShape(QFrame::NoFrame);
 	m_splitter = new QSplitter(Qt::Vertical, this);
 	m_splitter->addWidget(m_scroll);
-
-	m_wide = new QWidget();
-	auto* wide_grid = new QGridLayout(m_wide);
-	wide_grid->setContentsMargins(0, 0, 0, 0);
-	// Else the settings column sets the minimum height of the window
-	m_wideScroll = new QScrollArea(this);
-	m_wideScroll->setWidget(m_wide);
-	m_wideScroll->setWidgetResizable(true);
-	m_wideScroll->setFrameShape(QFrame::NoFrame);
+	m_splitter->addWidget(commands);
+	m_splitter->setCollapsible(0, false);
+	m_splitter->setCollapsible(1, false);
+	connect(m_splitter, &QSplitter::splitterMoved, this, [this] {
+		if (m_wideMode == 0 && m_expanded) {
+			QSettings().setValue(CommandsHeightKey, m_splitter->sizes().value(1));
+		}
+	});
 
 	auto* box = new QVBoxLayout(this);
 	box->setContentsMargins(0, 0, 0, 0);
 	box->addWidget(m_summary);
 	box->addWidget(m_splitter, 1);
-	box->addWidget(m_wideScroll, 1);
 
 	m_expanded = QSettings().value(ExpandedKey, false).toBool();
 	// The summary follows the changes, a look now and then is cheap
@@ -419,29 +541,61 @@ void EventPageWidget::resizeEvent(QResizeEvent* event) {
 	}
 }
 
-void EventPageWidget::arrange(bool wide) {
-	// Moving a widget to another layout takes it out of the old one
-	if (wide) {
-		auto* grid = static_cast<QGridLayout*>(m_wide->layout());
-		for (const auto& cell : m_cells) {
-			grid->addWidget(cell.widget, cell.row, cell.column, cell.rows, cell.columns);
-		}
-		const auto& c = m_commandsCell;
-		grid->addWidget(c.widget, c.row, c.column, c.rows, c.columns);
-	} else {
-		auto* grid = static_cast<QGridLayout*>(m_settings->layout());
-		for (const auto& cell : m_cells) {
-			grid->addWidget(cell.widget, cell.row, cell.column, cell.rows, cell.columns);
-		}
-		m_splitter->addWidget(m_commandsCell.widget);
-		m_splitter->setStretchFactor(1, 1);
+void EventPageWidget::showEvent(QShowEvent* event) {
+	QWidget::showEvent(event);
+	if (m_wideMode == 0) {
+		// Another page may have moved the splitter
+		QTimer::singleShot(0, this, &EventPageWidget::restoreSizes);
 	}
+}
+
+void EventPageWidget::arrange(bool wide) {
 	m_wideMode = wide ? 1 : 0;
-	m_wideScroll->setVisible(wide);
+	m_splitter->setOrientation(wide ? Qt::Horizontal : Qt::Vertical);
+	// Wide, the commands take the extra room, else the settings (when unfolded)
+	m_splitter->setStretchFactor(0, wide ? 0 : 1);
+	m_splitter->setStretchFactor(1, wide ? 1 : 0);
+	const int scroll_bar = m_scroll->verticalScrollBar()->sizeHint().width();
+	// No sideways scrolling, the panel is at least one column wide (while unfolded)
+	m_scroll->setMinimumWidth(m_settings->oneColumnWidth() + scroll_bar);
+	// Narrow, the settings give way (one column) before the commands
+	m_splitter->widget(1)->setMinimumWidth(wide ? fontMetrics().averageCharWidth() * 40 : 0);
 	m_summary->setVisible(!wide);
-	m_splitter->setVisible(!wide);
 	setExpanded(m_expanded);
 	updateSummary();
+	QTimer::singleShot(0, this, &EventPageWidget::restoreSizes);
+}
+
+int EventPageWidget::settingsHeightMissing() const {
+	if (!m_scroll || !m_scroll->isVisible()) {
+		return 0;
+	}
+	return m_settings->minimumSizeHint().height() - m_scroll->viewport()->height();
+}
+
+void EventPageWidget::restoreSizes() {
+	if (!m_splitter || !m_scroll->isVisible()) {
+		return;
+	}
+	if (m_wideMode == 1) {
+		const int total = m_splitter->width() - m_splitter->handleWidth();
+		const int scroll_bar = m_scroll->verticalScrollBar()->sizeHint().width();
+		// Two columns if the commands keep some room
+		const int settings = std::max(m_scroll->minimumWidth(),
+			std::min(m_settings->twoColumnsWidth() + scroll_bar + TwoColumnsSpare + ReflowMargin, total - 300));
+		if (total > 0) {
+			m_splitter->setSizes({ settings, total - settings });
+		}
+		return;
+	}
+	const int total = m_splitter->height() - m_splitter->handleWidth();
+	if (total <= 0) {
+		return;
+	}
+	// About five lines of commands, the settings are what one looks at now
+	const int fallback = fontMetrics().lineSpacing() * 5 + 60;
+	const int commands = std::clamp(QSettings().value(CommandsHeightKey, fallback).toInt(), 60, std::max(60, total - 60));
+	m_splitter->setSizes({ total - commands, commands });
 }
 
 void EventPageWidget::setExpanded(bool expanded) {
@@ -452,9 +606,9 @@ void EventPageWidget::setExpanded(bool expanded) {
 	QSignalBlocker blocker(m_summary);
 	m_summary->setChecked(expanded);
 	m_summary->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
-	m_scroll->setVisible(expanded);
-	if (expanded) {
-		m_splitter->setSizes({ 300, 400 });
+	m_scroll->setVisible(expanded || m_wideMode == 1);
+	if (expanded && m_wideMode == 0) {
+		QTimer::singleShot(0, this, &EventPageWidget::restoreSizes);
 	}
 }
 

@@ -20,6 +20,8 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QSettings>
+#include <QTimer>
+#include <QScreen>
 #include "event_page_widget.h"
 #include "core.h"
 #include "common/dbstring.h"
@@ -244,6 +246,26 @@ void EventDialog::resizeEvent(QResizeEvent* event)
 	}
 }
 
+void EventDialog::showEvent(QShowEvent* event)
+{
+	QDialog::showEvent(event);
+	if (m_embedded || m_fitted) {
+		return;
+	}
+	m_fitted = true;
+	// Once laid out: as tall as the settings need, if the screen has room
+	QTimer::singleShot(0, this, [this] {
+		auto* page = static_cast<EventPageWidget*>(ui->tabEventPages->currentWidget());
+		const int missing = page ? page->settingsHeightMissing() : 0;
+		if (missing > 0) {
+			const QRect screen = this->screen()->availableGeometry();
+			const int height = std::min(this->height() + missing, screen.height() - (frameGeometry().height() - this->height()));
+			resize(width(), height);
+			move(x(), std::max(screen.top(), std::min(y(), screen.bottom() - frameGeometry().height())));
+		}
+	});
+}
+
 bool EventDialog::closeForNavigation()
 {
 	if (!isModified()) {
@@ -308,10 +330,9 @@ void EventDialog::refreshEventPageTabs() {
 			}
 			tab->setContext(tr("%1, page %2").arg(m_location).arg(i + 1), origin);
 		}
-		if (m_embedded) {
-			tab->setAdaptive();
-			tab->setWideLayout(m_wideLayout);
-		}
+		tab->setAdaptive();
+		// The modal dialog has room for the settings beside the commands
+		tab->setWideLayout(!m_embedded || m_wideLayout);
 		ui->tabEventPages->addTab(tab,QString::number(i+1));
 	}
 	ui->pushDeletePage->setEnabled(m_event.pages.size() >= 2);

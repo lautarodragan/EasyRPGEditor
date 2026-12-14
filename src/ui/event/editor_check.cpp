@@ -142,9 +142,46 @@ int checkEditors(const QString& project_dir) {
 		out << "Checked " << panel_events << " events in the events panel: " << panel_changed << " changed" << Qt::endl;
 		return panel_changed;
 	};
-	// EASYRPG_CHECK_ONLY=events-panel: only this one, the others take long
-	if (qEnvironmentVariable("EASYRPG_CHECK_ONLY") == "events-panel") {
+	// Event dialog of every event: its pages, conditions, graphic, movement...
+	auto checkDialogs = [&] {
+		const auto engine = lcf::GetEngineVersion(data.database());
+		QStringList notes;
+		int events = 0;
+		int events_changed = 0;
+		for (const auto& info : data.treeMap().maps) {
+			if (info.ID == 0 || info.type != lcf::rpg::TreeMap::MapType_map) {
+				continue;
+			}
+			auto map = project->loadMap(info.ID);
+			for (auto& event : map->events) {
+				const QString where = QString("Map%1 event %2").arg(info.ID, 4, 10, QChar('0')).arg(event.ID);
+				EventDialog dialog(data);
+				dialog.setEvent(event);
+				execAndAccept(dialog, notes, where);
+				++events;
+				const auto edited = dialog.getEvent();
+				if (!(edited == event)) {
+					++events_changed;
+					lcf::rpg::Map a, b;
+					a.events = { event };
+					b.events = { edited };
+					out << "CHANGED " << where << " (event dialog):\n" << firstDifferences(mapXml(a, engine), mapXml(b, engine)) << Qt::endl;
+				}
+			}
+		}
+		out << "Checked " << events << " event dialogs: " << events_changed << " changed" << Qt::endl;
+		for (const auto& note : notes) {
+			out << "NOTE " << note << Qt::endl;
+		}
+		return events_changed;
+	};
+	// EASYRPG_CHECK_ONLY: only some, all take long
+	const QString only = qEnvironmentVariable("EASYRPG_CHECK_ONLY");
+	if (only == "events-panel") {
 		return checkPanel() == 0 ? 0 : 1;
+	}
+	if (only == "event-dialogs") {
+		return checkDialogs() + checkPanel() == 0 ? 0 : 1;
 	}
 
 	EventCommandsWidget widget;
@@ -198,31 +235,7 @@ int checkEditors(const QString& project_dir) {
 	const auto engine = lcf::GetEngineVersion(database);
 	int dialogs_changed = 0;
 
-	// Event dialog of every event: its pages, conditions, graphic, movement...
-	int events = 0;
-	int events_changed = 0;
-	for (const auto& info : data.treeMap().maps) {
-		if (info.ID == 0 || info.type != lcf::rpg::TreeMap::MapType_map) {
-			continue;
-		}
-		auto map = project->loadMap(info.ID);
-		for (auto& event : map->events) {
-			const QString where = QString("Map%1 event %2").arg(info.ID, 4, 10, QChar('0')).arg(event.ID);
-			EventDialog dialog(data);
-			dialog.setEvent(event);
-			execAndAccept(dialog, notes, where);
-			++events;
-			const auto edited = dialog.getEvent();
-			if (!(edited == event)) {
-				++events_changed;
-				lcf::rpg::Map a, b;
-				a.events = { event };
-				b.events = { edited };
-				out << "CHANGED " << where << " (event dialog):\n" << firstDifferences(mapXml(a, engine), mapXml(b, engine)) << Qt::endl;
-			}
-		}
-	}
-	out << "Checked " << events << " event dialogs: " << events_changed << " changed" << Qt::endl;
+	const int events_changed = checkDialogs();
 	dialogs_changed += events_changed;
 
 	const int panel_changed = checkPanel();

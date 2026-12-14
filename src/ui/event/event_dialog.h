@@ -99,5 +99,8 @@ private:
 	void refreshEventPageTabs();
 	/** Embedded: the layout of the pages follows the width, the same for all (a hidden page counts for the size too) */
 	void resizeEvent(QResizeEvent* event) override;
+	void showEvent(QShowEvent* event) override;
 	bool m_wideLayout = false;
+	/** The modal dialog grew to fit the settings */
+	bool m_fitted = false;
 };
