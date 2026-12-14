@@ -228,6 +228,22 @@ void EventDialog::markApplied()
 	lst_result = QDialogButtonBox::Cancel;
 }
 
+void EventDialog::resizeEvent(QResizeEvent* event)
+{
+	QDialog::resizeEvent(event);
+	if (!m_embedded) {
+		return;
+	}
+	const bool wide = m_wideLayout ? width() >= EventPageWidget::NarrowBelow : width() >= EventPageWidget::WideFrom;
+	if (wide == m_wideLayout) {
+		return;
+	}
+	m_wideLayout = wide;
+	for (int i = 0; i < ui->tabEventPages->count(); ++i) {
+		static_cast<EventPageWidget*>(ui->tabEventPages->widget(i))->setWideLayout(wide);
+	}
+}
+
 bool EventDialog::closeForNavigation()
 {
 	if (!isModified()) {
@@ -294,6 +310,7 @@ void EventDialog::refreshEventPageTabs() {
 		}
 		if (m_embedded) {
 			tab->setAdaptive();
+			tab->setWideLayout(m_wideLayout);
 		}
 		ui->tabEventPages->addTab(tab,QString::number(i+1));
 	}

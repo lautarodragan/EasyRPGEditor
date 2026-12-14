@@ -97,4 +97,7 @@ private:
 	lcf::rpg::EventPage event_page_clipboard;
 
 	void refreshEventPageTabs();
+	/** Embedded: the layout of the pages follows the width, the same for all (a hidden page counts for the size too) */
+	void resizeEvent(QResizeEvent* event) override;
+	bool m_wideLayout = false;
 };

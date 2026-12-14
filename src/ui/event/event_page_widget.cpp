@@ -328,9 +328,6 @@ void EventPageWidget::setContext(const QString& context, const NavLocation& orig
 }
 
 namespace {
-	/** Switch the layout of the events panel at these widths, apart to not flicker */
-	constexpr int WideFrom = 860;
-	constexpr int NarrowBelow = 820;
 	const char* ExpandedKey = "EventsPanel/pageSettingsExpanded";
 }
 
@@ -362,7 +359,9 @@ void EventPageWidget::setAdaptive() {
 	m_summary->setCheckable(true);
 	m_summary->setAutoRaise(true);
 	m_summary->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	m_summary->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	m_summary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+	// The text is cut to the width (see updateSummary), else a long one widens the panel
+	m_summary->setMinimumWidth(40);
 	m_summary->setToolTip(tr("Conditions, graphic, trigger and movement of the page"));
 	connect(m_summary, &QToolButton::toggled, this, &EventPageWidget::setExpanded);
 
@@ -374,18 +373,22 @@ void EventPageWidget::setAdaptive() {
 	m_scroll->setWidgetResizable(true);
 	m_scroll->setFrameShape(QFrame::NoFrame);
 	m_splitter = new QSplitter(Qt::Vertical, this);
-	m_splitter->setChildrenCollapsible(false);
 	m_splitter->addWidget(m_scroll);
 
-	m_wide = new QWidget(this);
+	m_wide = new QWidget();
 	auto* wide_grid = new QGridLayout(m_wide);
 	wide_grid->setContentsMargins(0, 0, 0, 0);
+	// Else the settings column sets the minimum height of the window
+	m_wideScroll = new QScrollArea(this);
+	m_wideScroll->setWidget(m_wide);
+	m_wideScroll->setWidgetResizable(true);
+	m_wideScroll->setFrameShape(QFrame::NoFrame);
 
 	auto* box = new QVBoxLayout(this);
 	box->setContentsMargins(0, 0, 0, 0);
 	box->addWidget(m_summary);
 	box->addWidget(m_splitter, 1);
-	box->addWidget(m_wide, 1);
+	box->addWidget(m_wideScroll, 1);
 
 	m_expanded = QSettings().value(ExpandedKey, false).toBool();
 	// The summary follows the changes, a look now and then is cheap
@@ -398,15 +401,21 @@ void EventPageWidget::setAdaptive() {
 	timer->start(500);
 
 	m_wideMode = 0;
-	arrange(width() >= WideFrom);
+	// The dialog chooses the layout for all its pages, see setWideLayout()
+	arrange(false);
+}
+
+void EventPageWidget::setWideLayout(bool wide) {
+	if (m_wideMode != -1 && m_wideMode != (wide ? 1 : 0)) {
+		arrange(wide);
+	}
 }
 
 void EventPageWidget::resizeEvent(QResizeEvent* event) {
 	QWidget::resizeEvent(event);
-	if (m_wideMode == 0 && width() >= WideFrom) {
-		arrange(true);
-	} else if (m_wideMode == 1 && width() < NarrowBelow) {
-		arrange(false);
+	if (m_summary) {
+		// Once the layout gave the summary its width
+		QTimer::singleShot(0, this, &EventPageWidget::updateSummary);
 	}
 }
 
@@ -428,7 +437,7 @@ void EventPageWidget::arrange(bool wide) {
 		m_splitter->setStretchFactor(1, 1);
 	}
 	m_wideMode = wide ? 1 : 0;
-	m_wide->setVisible(wide);
+	m_wideScroll->setVisible(wide);
 	m_summary->setVisible(!wide);
 	m_splitter->setVisible(!wide);
 	setExpanded(m_expanded);
@@ -453,7 +462,10 @@ void EventPageWidget::updateSummary() {
 	if (!m_summary || !m_eventPage) {
 		return;
 	}
-	const QString text = summary(m_project, *m_eventPage);
+	const QString full = summary(m_project, *m_eventPage);
+	// Room for the arrow and the margins
+	const QString text = m_summary->fontMetrics().elidedText(full, Qt::ElideRight, std::max(0, m_summary->width() - 40));
+	m_summary->setToolTip(full);
 	if (m_summary->text() != text) {
 		m_summary->setText(text);
 		// Autostart and parallel stand out, like in the list of events

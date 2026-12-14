@@ -57,6 +57,13 @@ public:
 	 */
 	void setAdaptive();
 
+	/** Settings beside the commands (wide) or above them, folded (narrow) */
+	void setWideLayout(bool wide);
+
+	/** Switch the layout of the events panel at these widths, apart to not flicker */
+	static constexpr int WideFrom = 860;
+	static constexpr int NarrowBelow = 820;
+
 	/** e.g. "Touched · Below Hero · S[0039:leitergehen] ON" */
 	static QString summary(const ProjectData& project, const lcf::rpg::EventPage& page);
 
@@ -107,6 +114,7 @@ private:
 	QWidget* m_settings = nullptr;
 	class QSplitter* m_splitter = nullptr;
 	QWidget* m_wide = nullptr;
+	QScrollArea* m_wideScroll = nullptr;
 
 	Ui::QEventWidget *ui;
 	ProjectData& m_project;
