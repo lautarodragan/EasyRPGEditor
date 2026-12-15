@@ -27,6 +27,9 @@
 #include <QMessageBox>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QButtonGroup>
+#include <QRadioButton>
+#include <QBoxLayout>
 #include <QAbstractSpinBox>
 #include <QWheelEvent>
 #include "ui/common/rpg_combobox.h"
@@ -189,6 +192,11 @@ void EventPageWidget::setEventPage(lcf::rpg::EventPage *eventPage)
 	LcfWidgetBinding::bind(ui->comboAnimationType, eventPage->animation_type);
 	LcfWidgetBinding::bind(ui->comboMoveSpeed, eventPage->move_speed);
 
+	// The binding sets the lists without signals
+	for (const auto& sync : m_optionSyncs) {
+		sync();
+	}
+
 	ui->spinTimerAMin->setValue(eventPage->condition.timer_sec/60);
 	ui->spinTimerASec->setValue(eventPage->condition.timer_sec%60);
 	ui->spinTimerBMin->setValue(eventPage->condition.timer2_sec/60);
@@ -341,11 +349,11 @@ namespace {
 	const char* CommandsHeightKey = "EventsPanel/commandsHeight";
 	/** Wider than the vertical scroll bar, else showing it switches back */
 	constexpr int ReflowMargin = 24;
-	/** Two columns only with some room to spare, else they are cramped */
-	constexpr int TwoColumnsSpare = 56;
+	/** Above the commands, two columns only with room to spare, else they are cramped */
+	constexpr int TwoColumnsSpare = 120;
 	/** One column: a box is a title over a line, no frame or background */
 	const char* SectionStyle =
-		"QGroupBox { border: none; border-top: 1px solid palette(mid); background: transparent;"
+		"QGroupBox { border: none; border-top: 1px solid %1; background: transparent;"
 		" margin: 0px; margin-top: 1.4em; padding: 0px; font-weight: bold; }"
 		"QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 0px; padding: 0px; }"
 		"QGroupBox > * { font-weight: normal; }";
@@ -410,6 +418,20 @@ bool PageSettingsWidget::eventFilter(QObject* watched, QEvent* event) {
 	return QWidget::eventFilter(watched, event);
 }
 
+void PageSettingsWidget::setSpare(int spare) {
+	if (spare != m_spare) {
+		m_spare = spare;
+		m_settled = false;
+		reflow();
+	}
+}
+
+void PageSettingsWidget::addAlternative(QWidget* two_columns, QWidget* one_column) {
+	m_alternatives.push_back({ two_columns, one_column });
+	two_columns->setVisible(m_twoColumns);
+	one_column->setVisible(!m_twoColumns);
+}
+
 QSize PageSettingsWidget::minimumSizeHint() const {
 	// Narrower than two columns it goes to one
 	QSize size = QWidget::minimumSizeHint();
@@ -419,12 +441,29 @@ QSize PageSettingsWidget::minimumSizeHint() const {
 
 void PageSettingsWidget::resizeEvent(QResizeEvent* event) {
 	QWidget::resizeEvent(event);
+	reflow();
+}
+
+void PageSettingsWidget::showEvent(QShowEvent* event) {
+	QWidget::showEvent(event);
+	// Hidden, it may have had any size: decide afresh for the one it has now
+	m_settled = false;
+	reflow();
+}
+
+void PageSettingsWidget::reflow() {
+	if (!isVisible()) {
+		return;
+	}
 	if (m_twoColumns) {
 		m_twoColumnsWidth = layout()->minimumSize().width();
-		if (width() < m_twoColumnsWidth + TwoColumnsSpare) {
-			arrange(false);
-		}
-	} else if (width() >= m_twoColumnsWidth + TwoColumnsSpare + ReflowMargin) {
+	}
+	// Apart to not flicker, except the first time: the same width, the same columns
+	const int margin = m_settled ? ReflowMargin : 0;
+	m_settled = true;
+	if (m_twoColumns && width() < m_twoColumnsWidth + m_spare) {
+		arrange(false);
+	} else if (!m_twoColumns && width() >= m_twoColumnsWidth + m_spare + margin) {
 		arrange(true);
 	}
 }
@@ -445,8 +484,14 @@ void PageSettingsWidget::arrange(bool two_columns) {
 	}
 	// One column, the boxes are just titled sections
 	for (auto it = m_margins.begin(); it != m_margins.end(); ++it) {
-		it.key()->setStyleSheet(two_columns ? QString() : QString(SectionStyle));
+		// The color of the frames around (Fusion draws them with it)
+		const QString line = palette().window().color().darker(140).name();
+		it.key()->setStyleSheet(two_columns ? QString() : QString(SectionStyle).arg(line));
 		it.key()->layout()->setContentsMargins(two_columns ? it.value() : QMargins(0, 4, 0, 8));
+	}
+	for (const auto& [two, one] : m_alternatives) {
+		two->setVisible(two_columns);
+		one->setVisible(!two_columns);
 	}
 	// Extra height below, not inside the boxes
 	grid->setRowStretch(grid->rowCount(), 1);
@@ -481,17 +526,25 @@ void EventPageWidget::setAdaptive() {
 	}
 	delete grid;
 
-	m_summary = new QToolButton(this);
+	m_summary = new QPushButton(this);
 	m_summary->setCheckable(true);
-	m_summary->setAutoRaise(true);
-	m_summary->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	m_summary->setFlat(true);
+	m_summary->setCursor(Qt::PointingHandCursor);
 	m_summary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	// The text is cut to the width (see updateSummary), else a long one widens the panel
 	m_summary->setMinimumWidth(40);
 	m_summary->setToolTip(tr("Conditions, graphic, trigger and movement of the page"));
-	connect(m_summary, &QToolButton::toggled, this, &EventPageWidget::setExpanded);
+	connect(m_summary, &QPushButton::toggled, this, &EventPageWidget::setExpanded);
 
 	m_settings = new PageSettingsWidget(std::move(cells));
+	// One column has room for a line of choices, quicker than a list
+	const QString theme = palette().window().color().lightness() >= 128 ? ":/bright/" : ":/dark/";
+	addOptions(ui->comboLayer, {
+		{ tr("Below"), QIcon(theme + "layer-low") },
+		{ tr("Same"), QIcon(theme + "layer-high") },
+		{ tr("Above"), QIcon(theme + "layer-event") } });
+	addOptions(ui->comboMoveSpeed, {
+		{ "1/8", {} }, { "1/4", {} }, { "1/2", {} }, { "1", {} }, { "2", {} }, { "4", {} } });
 	m_scroll = new QScrollArea();
 	m_scroll->setWidget(m_settings);
 	m_scroll->setWidgetResizable(true);
@@ -527,6 +580,42 @@ void EventPageWidget::setAdaptive() {
 	arrange(false);
 }
 
+void EventPageWidget::addOptions(QComboBox* combo, const std::vector<std::pair<QString, QIcon>>& options) {
+	auto* row = new QWidget(combo->parentWidget());
+	auto* box = new QHBoxLayout(row);
+	box->setContentsMargins(0, 0, 0, 0);
+	auto* group = new QButtonGroup(row);
+	for (int i = 0; i < static_cast<int>(options.size()); ++i) {
+		auto* button = new QRadioButton(options[i].first, row);
+		button->setIcon(options[i].second);
+		button->setToolTip(combo->itemText(i));
+		group->addButton(button, i);
+		box->addWidget(button);
+	}
+	box->addStretch(1);
+	// Right below the list it stands for
+	auto* layout = qobject_cast<QBoxLayout*>(combo->parentWidget()->layout());
+	if (layout) {
+		layout->insertWidget(layout->indexOf(combo) + 1, row);
+	}
+	auto sync = [combo, group] {
+		if (auto* button = group->button(combo->currentIndex())) {
+			QSignalBlocker blocker(group);
+			button->setChecked(true);
+		}
+	};
+	connect(group, &QButtonGroup::idToggled, combo, [combo](int id, bool checked) {
+		// The list keeps the value, see setEventPage()
+		if (checked && combo->currentIndex() != id) {
+			combo->setCurrentIndex(id);
+		}
+	});
+	connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), group, sync);
+	m_optionSyncs.push_back(sync);
+	sync();
+	m_settings->addAlternative(combo, row);
+}
+
 void EventPageWidget::setWideLayout(bool wide) {
 	if (m_wideMode != -1 && m_wideMode != (wide ? 1 : 0)) {
 		arrange(wide);
@@ -558,6 +647,8 @@ void EventPageWidget::arrange(bool wide) {
 	const int scroll_bar = m_scroll->verticalScrollBar()->sizeHint().width();
 	// No sideways scrolling, the panel is at least one column wide (while unfolded)
 	m_scroll->setMinimumWidth(m_settings->oneColumnWidth() + scroll_bar);
+	// Beside the commands, two columns as soon as they fit
+	m_settings->setSpare(wide ? 0 : TwoColumnsSpare);
 	// Narrow, the settings give way (one column) before the commands
 	m_splitter->widget(1)->setMinimumWidth(wide ? fontMetrics().averageCharWidth() * 40 : 0);
 	m_summary->setVisible(!wide);
@@ -582,7 +673,7 @@ void EventPageWidget::restoreSizes() {
 		const int scroll_bar = m_scroll->verticalScrollBar()->sizeHint().width();
 		// Two columns if the commands keep some room
 		const int settings = std::max(m_scroll->minimumWidth(),
-			std::min(m_settings->twoColumnsWidth() + scroll_bar + TwoColumnsSpare + ReflowMargin, total - 300));
+			std::min(m_settings->twoColumnsWidth() + scroll_bar + ReflowMargin, total - 300));
 		if (total > 0) {
 			m_splitter->setSizes({ settings, total - settings });
 		}
@@ -605,7 +696,7 @@ void EventPageWidget::setExpanded(bool expanded) {
 	}
 	QSignalBlocker blocker(m_summary);
 	m_summary->setChecked(expanded);
-	m_summary->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+	updateSummary();
 	m_scroll->setVisible(expanded || m_wideMode == 1);
 	if (expanded && m_wideMode == 0) {
 		QTimer::singleShot(0, this, &EventPageWidget::restoreSizes);
@@ -617,8 +708,11 @@ void EventPageWidget::updateSummary() {
 		return;
 	}
 	const QString full = summary(m_project, *m_eventPage);
-	// Room for the arrow and the margins
-	const QString text = m_summary->fontMetrics().elidedText(full, Qt::ElideRight, std::max(0, m_summary->width() - 40));
+	// A triangle, like a folder in a tree
+	const QString arrow = m_expanded ? QString::fromUtf8("\u25BE  ") : QString::fromUtf8("\u25B8  ");
+	const auto& metrics = m_summary->fontMetrics();
+	const QString text = arrow + metrics.elidedText(full, Qt::ElideRight,
+		std::max(0, m_summary->width() - metrics.horizontalAdvance(arrow) - 16));
 	m_summary->setToolTip(full);
 	if (m_summary->text() != text) {
 		m_summary->setText(text);
@@ -630,7 +724,10 @@ void EventPageWidget::updateSummary() {
 		} else if (trigger == lcf::rpg::EventPage::Trigger_parallel) {
 			color = "color: rgb(40, 120, 220); font-weight: bold;";
 		}
-		m_summary->setStyleSheet(QString("QToolButton { text-align: left; %1 }").arg(color));
+		// A line of text, no button around
+		m_summary->setStyleSheet(QString(
+			"QPushButton { border: none; background: transparent; text-align: left; padding: 4px 2px; %1 }"
+			"QPushButton:hover { color: palette(highlight); }").arg(color));
 	}
 }
 

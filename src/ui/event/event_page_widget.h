@@ -19,6 +19,8 @@
 
 #include <QWidget>
 #include <QHash>
+#include <QIcon>
+#include <functional>
 #include <QMargins>
 #include "ui/nav_location.h"
 #include <lcf/rpg/eventpage.h>
@@ -54,6 +56,12 @@ public:
 	/** Cells as in the grid of two columns, read in rows for one */
 	explicit PageSettingsWidget(std::vector<Cell> cells);
 
+	/** Room beyond the minimum that two columns need */
+	void setSpare(int spare);
+
+	/** Shows one widget in two columns, the other in one */
+	void addAlternative(QWidget* two_columns, QWidget* one_column);
+
 	QSize minimumSizeHint() const override;
 	bool eventFilter(QObject* watched, QEvent* event) override;
 	int oneColumnWidth() const;
@@ -61,15 +69,21 @@ public:
 
 protected:
 	void resizeEvent(QResizeEvent* event) override;
+	void showEvent(QShowEvent* event) override;
 
 private:
 	void arrange(bool two_columns);
+	/** Two columns or one, for the width */
+	void reflow();
+	bool m_settled = false;
+	int m_spare = 0;
 
 	std::vector<Cell> m_cells;
 	bool m_twoColumns = true;
 	int m_twoColumnsWidth = 0;
 	/** Of the boxes in two columns, one column has none */
 	QHash<class QGroupBox*, QMargins> m_margins;
+	std::vector<std::pair<QWidget*, QWidget*>> m_alternatives;
 };
 
 class EventPageWidget : public QWidget
@@ -138,15 +152,19 @@ private:
 	void setExpanded(bool expanded);
 	void updateSummary();
 
+	/** Radio buttons for the items of a list, shown in one column */
+	void addOptions(class QComboBox* combo, const std::vector<std::pair<QString, QIcon>>& options);
+
 	/** Splitter sizes: the saved commands height, or two columns of settings */
 	void restoreSizes();
 
 	/** -1 until setAdaptive(), else 0 narrow, 1 wide */
 	int m_wideMode = -1;
 	bool m_expanded = false;
-	class QToolButton* m_summary = nullptr;
+	class QPushButton* m_summary = nullptr;
 	class QScrollArea* m_scroll = nullptr;
 	PageSettingsWidget* m_settings = nullptr;
+	std::vector<std::function<void()>> m_optionSyncs;
 	class QSplitter* m_splitter = nullptr;
 
 	Ui::QEventWidget *ui;

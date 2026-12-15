@@ -20,6 +20,11 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QSettings>
+#include <QLayout>
+#include <QTabBar>
+#include <QLabel>
+#include <QToolButton>
+#include <QButtonGroup>
 #include <QTimer>
 #include <QScreen>
 #include "event_page_widget.h"
@@ -179,6 +184,73 @@ void EventDialog::selectPage(int page, int line)
 	}
 }
 
+namespace {
+/** Puts its widgets in a row, going on in the next one when full */
+class FlowLayout : public QLayout {
+public:
+	explicit FlowLayout(QWidget* parent) : QLayout(parent) {
+		setContentsMargins(0, 0, 0, 0);
+		setSpacing(2);
+	}
+	~FlowLayout() override {
+		while (auto* item = takeAt(0)) {
+			delete item;
+		}
+	}
+	void addItem(QLayoutItem* item) override { m_items.push_back(item); }
+	int count() const override { return static_cast<int>(m_items.size()); }
+	QLayoutItem* itemAt(int index) const override {
+		return index >= 0 && index < count() ? m_items[index] : nullptr;
+	}
+	QLayoutItem* takeAt(int index) override {
+		if (index < 0 || index >= count()) {
+			return nullptr;
+		}
+		auto* item = m_items[index];
+		m_items.erase(m_items.begin() + index);
+		return item;
+	}
+	Qt::Orientations expandingDirections() const override { return {}; }
+	bool hasHeightForWidth() const override { return true; }
+	int heightForWidth(int width) const override { return place(QRect(0, 0, width, 0), false); }
+	QSize sizeHint() const override { return minimumSize(); }
+	QSize minimumSize() const override {
+		QSize size;
+		for (auto* item : m_items) {
+			size = size.expandedTo(item->minimumSize());
+		}
+		return size;
+	}
+	void setGeometry(const QRect& rect) override {
+		QLayout::setGeometry(rect);
+		place(rect, true);
+	}
+
+private:
+	int place(const QRect& rect, bool move) const {
+		int x = rect.x();
+		int y = rect.y();
+		int line = 0;
+		for (auto* item : m_items) {
+			const QSize size = item->sizeHint();
+			if (x + size.width() > rect.right() + 1 && line > 0) {
+				x = rect.x();
+				y += line + spacing();
+				line = 0;
+			}
+			if (move) {
+				item->setGeometry(QRect(QPoint(x, y), size));
+			}
+			x += size.width() + spacing();
+			line = std::max(line, size.height());
+		}
+		return y + line - rect.y();
+	}
+
+	std::vector<QLayoutItem*> m_items;
+};
+}
+
 void EventDialog::setEmbedded()
 {
 	m_embedded = true;
@@ -202,6 +274,61 @@ void EventDialog::setEmbedded()
 	ui->pushDeletePage->setToolTip(tr("Delete Page"));
 	for (auto* button : { ui->pushNewPage, ui->pushCopyPage, ui->pushPastePage, ui->pushDeletePage }) {
 		button->setFixedWidth(button->fontMetrics().horizontalAdvance(button->text()) + 24);
+	}
+
+	// Tabs weigh too much in the panel: numbers to click, the pages without a frame
+	ui->tabEventPages->tabBar()->hide();
+	ui->tabEventPages->setDocumentMode(true);
+	m_pageBar = new QWidget(this);
+	new FlowLayout(m_pageBar);
+	m_pageBar->setStyleSheet(
+		"QToolButton { border: none; border-radius: 3px; padding: 2px 8px; }"
+		"QToolButton:hover:!checked { background: palette(midlight); }"
+		"QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }");
+	m_pageButtons = new QButtonGroup(m_pageBar);
+	connect(m_pageButtons, &QButtonGroup::idClicked, ui->tabEventPages, &QTabWidget::setCurrentIndex);
+	connect(ui->tabEventPages, &QTabWidget::currentChanged, this, [this](int index) {
+		if (auto* button = m_pageButtons->button(index)) {
+			button->setChecked(true);
+		}
+	});
+	auto* box = static_cast<QBoxLayout*>(layout());
+	box->insertWidget(box->indexOf(ui->tabEventPages), m_pageBar);
+	refreshPageBar();
+}
+
+void EventDialog::refreshPageBar()
+{
+	if (!m_pageBar) {
+		return;
+	}
+	for (auto* button : m_pageButtons->buttons()) {
+		m_pageButtons->removeButton(button);
+		delete button;
+	}
+	delete m_pageBar->findChild<QLabel*>();
+	auto* flow = m_pageBar->layout();
+	auto* label = new QLabel(tr("Page"), m_pageBar);
+	label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+	label->setContentsMargins(0, 0, 6, 0);
+	flow->addWidget(label);
+	for (int i = 0; i < ui->tabEventPages->count(); ++i) {
+		auto* button = new QToolButton(m_pageBar);
+		button->setText(QString::number(i + 1));
+		button->setCheckable(true);
+		button->setCursor(Qt::PointingHandCursor);
+		if (i < static_cast<int>(m_event.pages.size())) {
+			button->setToolTip(EventPageWidget::summary(m_project, m_event.pages[i]));
+		}
+		m_pageButtons->addButton(button, i);
+		flow->addWidget(button);
+	}
+	if (auto* button = m_pageButtons->button(ui->tabEventPages->currentIndex())) {
+		button->setChecked(true);
+	}
+	// As tall as the numbers, the text in the middle
+	if (auto* button = m_pageButtons->button(0)) {
+		label->setFixedHeight(button->sizeHint().height());
 	}
 }
 
@@ -318,7 +445,12 @@ void EventDialog::on_pushDeletePage_clicked() {
 }
 
 void EventDialog::refreshEventPageTabs() {
-	ui->tabEventPages->clear();
+	// clear() keeps the pages alive; the panel reuses this dialog for every event
+	while (ui->tabEventPages->count() > 0) {
+		auto* page = ui->tabEventPages->widget(0);
+		ui->tabEventPages->removeTab(0);
+		delete page;
+	}
 	for (unsigned int i = 0; i < m_event.pages.size(); i++)
 	{
 		EventPageWidget *tab = new EventPageWidget(m_project, this);
@@ -336,4 +468,5 @@ void EventDialog::refreshEventPageTabs() {
 		ui->tabEventPages->addTab(tab,QString::number(i+1));
 	}
 	ui->pushDeletePage->setEnabled(m_event.pages.size() >= 2);
+	refreshPageBar();
 }
