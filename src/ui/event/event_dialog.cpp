@@ -188,7 +188,8 @@ void EventDialog::on_pushDeletePage_clicked() {
 }
 
 void EventDialog::refreshEventPageTabs() {
-	ui->tabEventPages->clear();
+	while (ui->tabEventPages->count() > 0)
+		delete ui->tabEventPages->widget(0);
 	for (unsigned int i = 0; i < m_event.pages.size(); i++)
 	{
 		EventPageWidget *tab = new EventPageWidget(m_project, this);
